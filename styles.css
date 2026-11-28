@@ -7494,3 +7494,1811 @@ html[data-theme="dark"] .tutorial-demo-badge { background: rgba(234, 179, 8, 0.2
         font-size: 1.05rem;
     }
 }
+
+/* ====================================================================== */
+/* === IDENTITÉ TOP TRAINING — style « Podium menthe » (voir DESIGN.md) === */
+/* L'appli n'existe qu'en mode sombre : ces valeurs remplacent les anciennes couleurs. */
+/* ====================================================================== */
+html[data-theme="dark"] {
+    --font-display: 'Saira Semi Condensed', 'Arial Narrow', sans-serif;
+    --font-body: 'Nunito Sans', -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+    --action: #1F6FEB;                 /* boutons principaux (texte blanc) */
+    --action-hover: #1A5FD0;
+    --mint: #2EE6A6;                   /* accent : actif, important, « en cours » */
+    --on-mint: #071526;                /* texte posé sur le menthe */
+    --mint-subtle: rgba(46, 230, 166, 0.12);
+    --mint-border: rgba(46, 230, 166, 0.4);
+
+    --primary: #5B9BFF;                /* bleu lisible comme texte sur fond sombre */
+    --primary-light: #7FB0FF;
+    --primary-dark: #A9C8FF;
+    --primary-darker: #CFE0FF;
+    --primary-subtle: rgba(31, 111, 235, 0.16);
+    --primary-border: rgba(91, 155, 255, 0.4);
+    --primary-ring: rgba(91, 155, 255, 0.35);
+
+    --accent: #2EE6A6;
+    --accent-light: #7FF0C8;
+    --accent-dark: #2EE6A6;
+    --accent-subtle: rgba(46, 230, 166, 0.12);
+    --accent-border: rgba(46, 230, 166, 0.4);
+
+    --ffme-blue: #5B9BFF;
+    --ffme-blue-light: #7FB0FF;
+    --ffme-blue-dark: #CFE0FF;
+    --ffme-red: #FF6B6B;
+
+    --success: #2EE6A6;
+    --success-subtle: rgba(46, 230, 166, 0.12);
+    --success-border: rgba(46, 230, 166, 0.4);
+    --danger: #FF6B6B;
+    --danger-subtle: rgba(255, 107, 107, 0.12);
+    --danger-border: rgba(255, 107, 107, 0.4);
+
+    --gradient-primary: linear-gradient(#F2F6FC, #F2F6FC);
+    --gradient-accent: linear-gradient(#1F6FEB, #1F6FEB);
+    --gradient-button: linear-gradient(#1F6FEB, #1F6FEB);
+    --gradient-button-hover: linear-gradient(#1A5FD0, #1A5FD0);
+    --gradient-hero: linear-gradient(#0F2140, #0F2140);
+    --gradient-surface: #0F2140;
+
+    --bg-color: #071526;
+    --surface: #0F2140;
+    --surface-subtle: #15294B;
+    --text-dark: #F2F6FC;
+    --text-body: #DCE6F5;
+    --text-muted: #9FB2CC;
+    --text-light: #7F96B8;
+    --border-color: #1C3358;
+    --border-hover: #2A4470;
+
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --radius-xl: 20px;
+}
+
+/* Polices : Nunito Sans pour le texte, Saira Semi Condensed pour les titres et les chiffres */
+*, *::before, *::after {
+    font-family: var(--font-body);
+}
+h1, h2, h3, h4,
+.section-title,
+.page-title,
+.card-title,
+.modal-header h2,
+.club-session-detail-title {
+    font-family: var(--font-display);
+    letter-spacing: 0.01em;
+}
+.rich-editor *,
+.rich-text * {
+    font-family: inherit;
+}
+
+/* En-tête : logo + nom, fond bleu nuit */
+html[data-theme="dark"] header {
+    background-color: rgba(7, 21, 38, 0.94);
+    border-bottom: 1px solid var(--border-color);
+}
+h1.app-brand {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    color: var(--text-dark);
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 1.45rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    gap: 0.6rem;
+}
+.app-brand-logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+html[data-theme="dark"] .user-info:hover {
+    background: var(--surface-subtle);
+    border-color: var(--border-hover);
+}
+
+/* Boutons : bleu action à plat, menthe pour l'onglet actif */
+html[data-theme="dark"] .btn-primary {
+    background: var(--action);
+    box-shadow: none;
+}
+html[data-theme="dark"] .btn-primary:hover:not(:disabled) {
+    background: var(--action-hover);
+}
+html[data-theme="dark"] nav button.active {
+    background: var(--mint);
+    color: var(--on-mint);
+    box-shadow: none;
+}
+@media (max-width: 640px) {
+    html[data-theme="dark"] nav button.active {
+        background: none;
+        color: var(--mint);
+    }
+    html[data-theme="dark"] nav button.active .nav-icon {
+        background: var(--mint-subtle);
+        box-shadow: inset 0 0 0 1px var(--mint-border);
+    }
+}
+/* Pastilles « fait » et présences : texte foncé sur le menthe */
+html[data-theme="dark"] .attendance-present .attendance-toggle button.active {
+    color: var(--on-mint);
+}
+
+/* --- Accueil (athlète et encadrant) --- */
+.home-dashboard {
+    max-width: 760px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+.home-dashboard[hidden] {
+    display: none;
+}
+.home-greeting p {
+    margin: 0 0 0.15rem;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+}
+.home-greeting h2 {
+    margin: 0;
+    font-size: 1.9rem;
+    font-weight: 700;
+}
+.home-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+}
+.home-actions button {
+    min-height: 46px;
+}
+.home-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    padding: 1.25rem;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    border-top: 4px solid var(--action);
+}
+.home-hero h3 {
+    margin: 0;
+    font-size: 1.45rem;
+}
+.home-hero-empty {
+    border-top-color: var(--border-color);
+}
+.home-hero-top,
+.home-section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+}
+.home-eyebrow {
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+.home-badge {
+    padding: 0.2rem 0.6rem;
+    border-radius: 6px;
+    background: var(--mint);
+    color: var(--on-mint);
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+.home-stats,
+.home-week-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.75rem;
+}
+.home-stat {
+    display: flex;
+    flex-direction: column;
+}
+.home-stat strong {
+    font-family: var(--font-display);
+    font-size: 1.85rem;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--text-dark);
+    font-variant-numeric: tabular-nums;
+}
+.home-stat span {
+    margin-top: 0.3rem;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+.home-muted {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.92rem;
+}
+.home-hero-button {
+    min-height: 50px;
+    font-size: 1rem;
+}
+.home-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+.home-section-head h3,
+.home-section-title {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+.home-section-head > span {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.home-section-head > .home-badge {
+    font-size: 0.75rem;
+    color: var(--on-mint);
+}
+.home-section-title {
+    margin-top: 0.5rem;
+}
+.home-section-title[hidden],
+#classic-sessions-grid[hidden] {
+    display: none;
+}
+.home-week {
+    display: flex;
+    align-items: flex-end;
+    gap: 1.25rem;
+    padding: 1rem 1.1rem;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+}
+.home-week-stats {
+    flex-direction: column;
+    min-width: 7.5rem;
+}
+.home-week-bars {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 0.4rem;
+    height: 104px;
+}
+.home-week-bar {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.3rem;
+    height: 100%;
+}
+.home-week-bar span {
+    width: 100%;
+    max-width: 28px;
+    border-radius: 4px;
+    background: var(--action);
+}
+.home-week-bar span.is-empty {
+    background: var(--border-color);
+}
+.home-week-bar.is-today span:not(.is-empty) {
+    background: var(--mint);
+}
+.home-week-bar small {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+.home-week-bar.is-today small {
+    color: var(--text-dark);
+    font-weight: 800;
+}
+.home-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+.home-row-card {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    width: 100%;
+    min-height: 60px;
+    padding: 0.75rem 0.9rem;
+    border: none;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text-dark);
+    text-align: left;
+    font: inherit;
+}
+.home-row-link {
+    cursor: pointer;
+}
+.home-row-link:hover {
+    background: var(--surface-subtle);
+}
+.home-row-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+.home-row-main strong {
+    font-size: 0.95rem;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+.home-row-main > span {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.home-row-card.is-missing .home-row-main > span {
+    color: var(--mint);
+    font-weight: 700;
+}
+.home-row-button {
+    min-height: 40px;
+    padding: 0 1rem;
+    flex-shrink: 0;
+}
+.home-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--dot, var(--action));
+    flex-shrink: 0;
+}
+.home-avatar {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    font-weight: 800;
+    flex-shrink: 0;
+}
+.home-alert {
+    font-style: normal;
+    font-weight: 700;
+    color: var(--danger);
+}
+.home-progress {
+    height: 6px;
+    margin-top: 0.4rem;
+    border-radius: 3px;
+    background: var(--border-color);
+    overflow: hidden;
+}
+.home-progress span {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--mint);
+}
+.home-more {
+    align-self: flex-start;
+    margin-top: 0.25rem;
+    color: var(--primary);
+    font-weight: 700;
+}
+@media (max-width: 640px) {
+    .home-greeting h2 {
+        font-size: 1.6rem;
+    }
+    .home-actions button {
+        flex: 1 1 auto;
+    }
+    .home-week {
+        gap: 0.9rem;
+    }
+    .home-week-stats {
+        min-width: 6.25rem;
+    }
+}
+
+/* --- Choix de l'accueil (Coach / Grimpeur) et onglets de la cloche --- */
+.home-view-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+    max-width: 760px;
+    margin: 0 auto 1.25rem;
+    padding: 4px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+.home-view-switch[hidden] {
+    display: none;
+}
+.home-view-switch button {
+    min-height: 44px;
+    border: none;
+    border-radius: 9px;
+    background: none;
+    color: var(--text-muted);
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.home-view-switch button.active {
+    background: var(--action);
+    color: #FFFFFF;
+}
+.notif-center-tabs {
+    margin: 0 0 1rem;
+    background: var(--surface-subtle);
+}
+.notif-center-list {
+    max-height: 60vh;
+    overflow-y: auto;
+}
+.notif-center-list[hidden] {
+    display: none;
+}
+
+/* --- Accueil coach : textes d'aide, compteurs, chevrons --- */
+.home-hint {
+    margin: -0.35rem 0 0.15rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.home-row-when {
+    color: var(--text-dark) !important;
+    font-weight: 600;
+}
+.home-row-card.is-missing .home-row-status {
+    color: var(--mint);
+    font-weight: 700;
+}
+.home-row-card.is-missing .home-row-main > span:not(.home-row-status):not(.home-row-when) {
+    color: var(--text-muted);
+    font-weight: 400;
+}
+.home-row-chevron {
+    font-size: 1.6rem;
+    line-height: 1;
+    color: var(--text-muted);
+    flex-shrink: 0;
+}
+.home-count {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    flex-shrink: 0;
+}
+.home-count strong {
+    font-family: var(--font-display);
+    font-size: 1.7rem;
+    font-weight: 700;
+    line-height: 1;
+}
+.home-count small {
+    margin-top: 0.2rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+.home-warn {
+    font-style: normal;
+    font-weight: 700;
+    color: var(--mint);
+}
+img.home-avatar {
+    object-fit: cover;
+}
+.home-row-main .home-alert {
+    font-size: 0.85rem;
+}
+
+/* --- Cloche de notifications dans le bandeau --- */
+#nav-notifications {
+    position: relative;
+    margin-left: auto;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted);
+    border: 1px solid var(--border-color);
+}
+#nav-notifications .nav-label {
+    display: none;
+}
+#nav-notifications .nav-icon {
+    display: inline-flex;
+    line-height: 0;
+}
+#nav-notifications .nav-icon svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+#nav-notifications:hover {
+    background: var(--primary-subtle);
+    border-color: var(--primary-border);
+    color: var(--primary);
+}
+#nav-settings {
+    margin-left: 0;
+}
+.notif-dot {
+    position: absolute;
+    top: 6px;
+    right: 7px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--mint);
+    box-shadow: 0 0 0 2px var(--bg-color);
+}
+.notif-dot[hidden] {
+    display: none;
+}
+@media (max-width: 640px) {
+    #nav-notifications {
+        position: fixed;
+        top: calc(0.45rem + var(--safe-top));
+        right: calc(0.75rem + (42px + 0.5rem) * 2);
+        z-index: 101;
+        flex: none;
+        width: 42px;
+        min-width: 42px;
+        height: 42px;
+        min-height: 42px;
+        margin: 0;
+        background: var(--surface);
+    }
+    #nav-notifications .nav-icon {
+        width: auto;
+        margin: 0;
+        padding: 0;
+        background: none !important;
+        box-shadow: none !important;
+    }
+    header {
+        padding-right: calc(0.75rem + 42px * 3 + 1.5rem);
+    }
+}
+
+/* --- Nouveautés (journal des changements) --- */
+.patch-note + .patch-note {
+    margin-top: 1.25rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--border-color);
+}
+.patch-note-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+}
+.patch-note-head strong {
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+}
+.patch-note-head span {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.patch-note ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+.patch-note li {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    line-height: 1.45;
+}
+.patch-tag {
+    flex-shrink: 0;
+    min-width: 4.6rem;
+    padding: 0.1rem 0.45rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-align: center;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+.patch-tag-added {
+    background: var(--mint);
+    color: var(--on-mint);
+}
+.patch-tag-changed {
+    background: var(--primary-subtle);
+    color: var(--primary-dark);
+}
+.patch-tag-removed {
+    background: var(--border-color);
+    color: var(--text-muted);
+}
+
+/* --- Accueil coach : suivi des groupes, membre par membre (photo · nom · en attente / prévus) --- */
+.home-group {
+    padding: 0.9rem 0.9rem 0.6rem;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+}
+.home-group + .home-group {
+    margin-top: 0.6rem;
+}
+.home-group-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.5rem;
+}
+.home-group-head strong {
+    font-family: var(--font-display);
+    font-size: 1.1rem;
+}
+.home-group-ok {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.home-member-list {
+    display: flex;
+    flex-direction: column;
+}
+.home-member {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 52px;
+    padding: 0.4rem 0.25rem;
+    border: none;
+    border-top: 1px solid var(--border-color);
+    background: none;
+    color: var(--text-dark);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+}
+.home-member:first-child {
+    border-top: none;
+}
+.home-member:hover {
+    background: var(--surface-subtle);
+}
+.home-member .home-avatar {
+    width: 36px;
+    height: 36px;
+    font-size: 0.75rem;
+}
+.home-member-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.home-member-count {
+    flex-shrink: 0;
+    min-width: 3.2rem;
+    padding: 0.15rem 0.55rem;
+    border-radius: 6px;
+    background: var(--border-color);
+    color: var(--text-dark);
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+}
+.home-member.is-short .home-member-count {
+    background: var(--mint);
+    color: var(--on-mint);
+}
+
+/* Suppression d'un cours depuis sa fiche de modification (gérant) */
+.course-delete-button {
+    width: 100%;
+    margin-top: 0.75rem;
+    color: var(--danger);
+    font-weight: 700;
+}
+.course-delete-button[hidden] {
+    display: none;
+}
+
+/* --- Corrections de couleurs : éléments qui utilisaient l'ancien dégradé bleu --- */
+html[data-theme="dark"] {
+    --gradient-primary: linear-gradient(#1F6FEB, #1F6FEB);
+}
+.auth-container h2 {
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    color: var(--text-dark);
+    font-family: var(--font-display);
+}
+
+/* --- Messagerie aux couleurs Top Training --- */
+html[data-theme="dark"] .chat-btn-float {
+    background: var(--mint);
+    color: var(--on-mint);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="dark"] .chat-btn-float:hover {
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+}
+.chat-btn-float .ui-icon {
+    stroke-width: 2.2;
+}
+html[data-theme="dark"] .chat-panel {
+    background: var(--bg-color);
+    border: 1px solid var(--border-color);
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.55);
+}
+html[data-theme="dark"] .chat-header {
+    background: var(--surface);
+    color: var(--text-dark);
+    border-bottom: 1px solid var(--border-color);
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    letter-spacing: 0.02em;
+}
+html[data-theme="dark"] .chat-header-btn {
+    color: var(--text-muted);
+}
+html[data-theme="dark"] .chat-header-btn:hover {
+    background: var(--surface-subtle);
+    color: var(--text-dark);
+}
+html[data-theme="dark"] .chat-section-title {
+    color: var(--text-muted);
+}
+html[data-theme="dark"] .chat-user-item:hover {
+    background: var(--surface);
+}
+html[data-theme="dark"] .chat-messages {
+    background: var(--bg-color);
+}
+html[data-theme="dark"] .msg-me {
+    background: var(--action);
+    color: #FFFFFF;
+}
+html[data-theme="dark"] .msg-them {
+    background: var(--surface);
+    border-color: var(--border-color);
+    color: var(--text-dark);
+}
+html[data-theme="dark"] .chat-input {
+    background: var(--surface);
+}
+html[data-theme="dark"] .chat-input input {
+    background: var(--bg-color);
+    color: var(--text-dark);
+}
+html[data-theme="dark"] .chat-input button {
+    background: var(--action);
+    color: #FFFFFF;
+}
+html[data-theme="dark"] .chat-input button:hover {
+    background: var(--action-hover);
+}
+
+/* --- Vue d'un groupe : notifications + ajout à l'accueil --- */
+.group-view-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+html[data-theme="dark"] .group-view-notify.active {
+    border-color: var(--mint-border);
+    background: var(--mint-subtle);
+    color: var(--mint);
+}
+html[data-theme="dark"] .group-view-notify input {
+    accent-color: var(--mint);
+}
+
+/* ====================================================================== */
+/* === CHRONOMÉTRAGE DES BLOCS, SÉANCE PAS À PAS, SÉANCES & BLOCS       === */
+/* ====================================================================== */
+
+/* Chiffres clés d'un bloc (séries, répétitions, repos) */
+.timing-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+    gap: 0.6rem 1rem;
+    margin: 0 0 0.85rem;
+    white-space: normal;
+}
+.timing-stat {
+    display: flex;
+    flex-direction: column;
+}
+.timing-stat strong {
+    font-family: var(--font-display);
+    font-size: 1.55rem;
+    font-weight: 700;
+    line-height: 1.05;
+    color: var(--text-dark);
+    font-variant-numeric: tabular-nums;
+}
+.timing-stat span {
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+/* Fenêtre du bloc : section « Chronométrage » */
+.block-editor-timing {
+    margin: 0;
+    padding: 1rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    background: var(--surface-subtle);
+    min-width: 0;
+}
+.block-editor-timing legend {
+    padding: 0 0.35rem;
+    margin-bottom: 0;
+}
+.block-editor-timing legend small {
+    font-weight: 400;
+    color: var(--text-muted);
+}
+.block-editor-timing .form-hint {
+    margin: 0 0 0.75rem;
+}
+.timing-group + .timing-group {
+    margin-top: 0.75rem;
+}
+.timing-group-title {
+    display: block;
+    margin-bottom: 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+.timing-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+.timing-row-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.form-group label.timing-field,
+.timing-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-body);
+}
+.timing-field input {
+    min-height: 44px;
+    width: 100%;
+    padding: 0 0.6rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text-dark);
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+.timing-field input::placeholder {
+    font-family: var(--font-body);
+    font-size: 0.85rem;
+    font-weight: 400;
+    color: var(--text-light);
+}
+.timing-preview {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-top: 0.85rem;
+}
+.timing-preview:empty {
+    display: none;
+}
+.timing-preview-label,
+.timing-preview-sets {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--text-muted);
+    white-space: nowrap;
+}
+.timing-preview-sets {
+    color: var(--mint);
+}
+.timing-cells {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px;
+}
+.timing-cell {
+    height: 14px;
+    border-radius: 3px;
+}
+.timing-cell.is-work {
+    width: 14px;
+    background: var(--action);
+}
+.timing-cell.is-rest {
+    width: 7px;
+    background: var(--border-hover);
+}
+.timing-more {
+    color: var(--text-muted);
+}
+.timing-summary {
+    margin: 0.6rem 0 0;
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-dark);
+}
+.timing-summary.is-error {
+    color: var(--danger);
+}
+@media (min-width: 900px) {
+    .modal-block-editor .block-editor-layout {
+        grid-template-rows: auto auto 1fr;
+        grid-template-areas: "meta main" "timing main" "photos main";
+    }
+    .modal-block-editor .block-editor-timing {
+        grid-area: timing;
+    }
+}
+
+/* Création de séance : repos entre deux blocs et chronométrage de chaque bloc */
+.builder-timing-line {
+    margin-top: 0.2rem;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+.builder-rest {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6rem;
+    margin: -0.15rem 0 0.6rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.builder-rest-select {
+    min-height: 36px;
+    padding: 0 0.5rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--mint);
+    font: inherit;
+    font-weight: 700;
+}
+
+/* Chrono : réglages répétitions / séries */
+.timer-inputs-title {
+    flex-basis: 100%;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    opacity: 0.8;
+}
+.timer-inputs #timer-set-rest {
+    width: 58px;
+}
+.timer-hint {
+    flex-basis: 100%;
+    font-size: 0.7rem;
+    opacity: 0.75;
+}
+
+/* Séance de l'athlète, exercice par exercice */
+.sv-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+}
+.sv-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    margin-bottom: 0.25rem;
+}
+.sv-progress-label {
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.sv-segments {
+    display: flex;
+    gap: 4px;
+}
+.sv-segment {
+    flex: 1;
+    height: 6px;
+    border-radius: 3px;
+    background: var(--border-color);
+}
+.sv-segment.is-done {
+    background: var(--mint);
+}
+.sv-segment.is-current {
+    background: var(--action);
+}
+.sv-step {
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    overflow: hidden;
+}
+.sv-step.is-open {
+    box-shadow: inset 0 4px 0 var(--action);
+}
+.sv-step-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 56px;
+    padding: 0.75rem 0.9rem;
+    border: none;
+    background: none;
+    color: var(--text-dark);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+}
+.sv-step-number {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 2px solid var(--border-color);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: var(--text-muted);
+}
+.sv-step.is-open .sv-step-number {
+    border-color: var(--action);
+    background: var(--action);
+    color: #FFFFFF;
+}
+.sv-step.is-done .sv-step-number {
+    border-color: var(--mint);
+    background: var(--mint);
+    color: var(--on-mint);
+}
+.sv-step-number .ui-icon {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+}
+.sv-step-title {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+.sv-step-title strong {
+    font-family: var(--font-display);
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+.sv-step.is-open .sv-step-title strong {
+    font-size: 1.35rem;
+}
+.sv-step-title small {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+.sv-step.is-done .sv-step-title strong {
+    color: var(--text-muted);
+}
+.sv-step-head .card-category {
+    flex-shrink: 0;
+}
+.sv-step-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 0 0.9rem 1rem;
+}
+.sv-instructions {
+    white-space: pre-wrap;
+    font-size: 0.98rem;
+    line-height: 1.55;
+    color: var(--text-body);
+}
+.sv-chrono-button {
+    align-self: flex-start;
+    min-height: 44px;
+    border-color: var(--mint-border);
+    color: var(--mint);
+}
+.sv-chrono-button .ui-icon,
+.sv-rest .ui-icon {
+    width: 18px;
+    height: 18px;
+}
+.sv-effort {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+.sv-effort-title {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--text-dark);
+}
+.sv-effort-scale {
+    display: grid;
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 4px;
+}
+.sv-effort-value {
+    min-height: 40px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    background: var(--surface-subtle);
+    color: var(--text-muted);
+    font-family: var(--font-display);
+    font-size: 1rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.sv-effort-value.is-selected {
+    background: var(--mint);
+    color: var(--on-mint);
+}
+.sv-effort-legend {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+.sv-next {
+    min-height: 52px;
+    font-size: 1rem;
+}
+.sv-rest {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.35rem 0.9rem;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.sv-rest > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+.sv-rest .btn-text {
+    min-height: 40px;
+    color: var(--mint);
+    font-weight: 800;
+}
+
+/* Onglet « Séances & blocs » (maquette « Espace coach ») */
+.library-head {
+    margin-bottom: 0.75rem;
+}
+.library-switch {
+    max-width: none;
+    margin: 0 0 1rem;
+}
+.library-panel[hidden] {
+    display: none;
+}
+.library-panel {
+    padding-bottom: 5rem; /* place pour le bouton « Créer » */
+}
+.library-tabs {
+    margin-bottom: 0.75rem;
+}
+#library-blocks .search-bar {
+    width: 100%;
+    margin-bottom: 0.75rem;
+}
+.library-grid {
+    margin-top: 0.75rem;
+}
+.library-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 1rem;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    border: 1px solid var(--border-color);
+}
+.library-session-card {
+    border-top: 4px solid var(--action);
+}
+.library-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+}
+.library-card-heading {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    min-width: 0;
+}
+.library-card .card-title {
+    margin: 0;
+    font-size: 1.25rem;
+}
+.library-meta {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--text-muted);
+}
+.library-preview {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+.library-timing {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--mint);
+}
+.library-timing .ui-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+.library-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+.library-card-icons {
+    display: flex;
+    gap: 0.15rem;
+    margin-right: auto;
+}
+.library-danger {
+    color: var(--danger);
+}
+.library-card .session-card-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+}
+.library-card .session-card-actions .btn-primary,
+.library-card .session-card-actions .btn-outline {
+    min-height: 44px;
+}
+.library-empty {
+    grid-column: 1 / -1;
+    padding: 2rem 0;
+    text-align: center;
+}
+.fab-create {
+    position: fixed;
+    right: 24px;
+    bottom: 96px;
+    z-index: 1500;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 54px;
+    padding: 0 1.25rem 0 1rem;
+    border: none;
+    border-radius: 27px;
+    background: var(--mint);
+    color: var(--on-mint);
+    font-size: 0.98rem;
+    font-weight: 800;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+}
+.fab-create .ui-icon {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    stroke-width: 2.6;
+}
+.tab-content:not(.active) .fab-create {
+    display: none;
+}
+@media (max-width: 640px) {
+    .fab-create {
+        right: 16px;
+        bottom: calc(var(--mobile-nav-height, 62px) + var(--safe-bottom, 0px) + 76px);
+    }
+}
+
+/* Chrono aux couleurs Top Training : effort = bleu, repos = menthe, mise en place = orange (le rouge reste réservé aux erreurs) */
+html[data-theme="dark"] .timer-panel {
+    --timer-phase-color: var(--action);
+    --timer-text: #FFFFFF;
+    color: var(--timer-text);
+    box-shadow: none;
+}
+html[data-theme="dark"] .timer-panel[data-state="idle"] {
+    --timer-phase-color: var(--surface-subtle);
+    --timer-text: var(--text-dark);
+    border: 1px solid var(--border-color);
+}
+html[data-theme="dark"] .timer-panel[data-state="running"][data-phase="rest"] {
+    --timer-phase-color: var(--mint);
+    --timer-text: var(--on-mint);
+}
+html[data-theme="dark"] .timer-panel[data-state="running"][data-phase="prep"] {
+    --timer-phase-color: #FFA94D;
+    --timer-text: #071526;
+}
+html[data-theme="dark"] .timer-panel .timer-btn {
+    border-color: currentColor;
+    color: var(--timer-text);
+}
+html[data-theme="dark"] .timer-panel .timer-btn-start {
+    background: var(--timer-text);
+    border-color: var(--timer-text);
+    color: var(--timer-phase-color);
+}
+html[data-theme="dark"] .timer-panel[data-state="idle"] .timer-btn-start {
+    background: var(--mint);
+    border-color: var(--mint);
+    color: var(--on-mint);
+}
+html[data-theme="dark"] .timer-inputs input {
+    background: var(--bg-color);
+    color: var(--text-dark);
+}
+
+/* Le bouton « Créer » reste sous les fenêtres ouvertes */
+.fab-create {
+    z-index: 900;
+}
+
+/* --- Catégories d'un bloc : plusieurs choix sous forme d'étiquettes --- */
+.category-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+.category-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 40px;
+    padding: 0 0.8rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--text-body);
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.category-chip-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--cat-color, var(--action));
+}
+.category-chip.is-selected {
+    border-color: var(--cat-color, var(--action));
+    background: color-mix(in srgb, var(--cat-color, var(--action)) 22%, var(--surface));
+    color: var(--text-dark);
+}
+.category-chip-add {
+    border-style: dashed;
+    color: var(--text-muted);
+}
+.category-chip-add .ui-icon {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+}
+.session-intensity {
+    margin-top: -0.25rem;
+}
+.session-intensity .block-editor-label small,
+.block-editor-label small {
+    font-weight: 400;
+    color: var(--text-muted);
+}
+
+/* --- Ma semaine : jours prévus et jours faits --- */
+.week-plan {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 0.35rem;
+    padding: 0.85rem 0.7rem;
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+}
+.week-day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+}
+.week-day-letter {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+.week-day.is-today .week-day-letter {
+    color: var(--text-dark);
+}
+.week-day-dot {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid transparent;
+    background: var(--bg-color);
+    color: var(--text-muted);
+    font-family: var(--font-display);
+    font-size: 0.95rem;
+    font-weight: 700;
+}
+.week-day.is-today .week-day-dot {
+    box-shadow: 0 0 0 2px var(--text-dark);
+}
+.week-day.is-planned .week-day-dot {
+    border-color: var(--action);
+    background: var(--primary-subtle);
+    color: var(--text-dark);
+}
+.week-day.is-missed .week-day-dot {
+    border-color: var(--border-hover);
+    border-style: dashed;
+}
+.week-day.is-competition .week-day-dot {
+    border-color: #FFA94D;
+    color: #FFA94D;
+}
+.week-day.is-done .week-day-dot {
+    border-color: var(--mint);
+    background: var(--mint);
+    color: var(--on-mint);
+}
+.week-day-dot .ui-icon {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    stroke-width: 3;
+}
+.week-legend {
+    display: flex;
+    gap: 1rem;
+    margin: 0.1rem 0 0;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+.week-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+.week-legend-item::before {
+    content: "";
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+.week-legend-item.is-planned::before {
+    border: 2px solid var(--action);
+}
+.week-legend-item.is-done::before {
+    background: var(--mint);
+}
+
+/* --- Onglet « Séances & blocs » : pas de bulle de messagerie, le bouton « Créer » prend sa place --- */
+body[data-tab="coach-dashboard"] .chat-btn-float {
+    display: none !important;
+}
+body[data-tab="coach-dashboard"] .fab-create {
+    bottom: 24px;
+}
+@media (max-width: 640px) {
+    body[data-tab="coach-dashboard"] .fab-create {
+        bottom: calc(var(--mobile-nav-height, 62px) + var(--safe-bottom, 0px) + 14px);
+    }
+}
+/* Fenêtre ouverte : le bouton « Créer » se cache pour ne jamais masquer de texte */
+body.has-modal .fab-create {
+    display: none;
+}
+
+.sv-step-cats {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.25rem;
+    flex-shrink: 0;
+}
+
+/* --- Bilan de la séance aux couleurs Top Training : échelles en cases, valeur en menthe --- */
+.review-metric-label {
+    font-weight: 700;
+    color: var(--text-dark);
+}
+html[data-theme="dark"] .review-metric-value {
+    background: var(--mint) !important;
+    color: var(--on-mint);
+}
+.review-scale {
+    margin: 0.35rem 0 0.2rem;
+}
+
+/* ====================================================================== */
+/* === HARMONISATION DU THÈME : derniers éléments aux couleurs Top Training */
+/* ====================================================================== */
+
+/* Bouton secondaire (ex. « Marquer la séance comme terminée ») : bleu action à plat */
+html[data-theme="dark"] .btn-secondary {
+    background: var(--action);
+    box-shadow: none;
+}
+html[data-theme="dark"] .btn-secondary:hover:not(:disabled) {
+    background: var(--action-hover);
+}
+
+/* Cases à cocher et boutons radio en menthe */
+html[data-theme="dark"] input[type="checkbox"],
+html[data-theme="dark"] input[type="radio"] {
+    accent-color: var(--mint);
+}
+
+/* Badges « Fait / Terminée » en menthe */
+html[data-theme="dark"] .status-done {
+    background: var(--mint);
+    color: var(--on-mint);
+    box-shadow: none;
+}
+html[data-theme="dark"] .status-alert {
+    box-shadow: none;
+}
+
+/* Effort donné par l'athlète (vue du coach) */
+.block-effort-given {
+    margin-top: 0.75rem;
+    font-size: 0.9rem;
+    color: var(--text-muted);
+}
+.block-effort-given strong {
+    color: var(--mint);
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+}
+
+/* Calendrier : entraînement en bleu, compétition en orange, séance faite en menthe */
+html[data-theme="dark"] .calendar-day.active-day {
+    background-color: var(--primary-subtle);
+    border-color: var(--primary-border);
+}
+html[data-theme="dark"] .calendar-day.active-day:hover {
+    background-color: rgba(31, 111, 235, 0.26);
+}
+html[data-theme="dark"] .calendar-day.active-day .day-number {
+    color: var(--primary-dark);
+}
+html[data-theme="dark"] .calendar-day.active-day .cal-session-indicator {
+    background: var(--action);
+    box-shadow: none;
+}
+html[data-theme="dark"] .calendar-day.competition-day,
+html[data-theme="dark"] .calendar-agenda-item.competition-day {
+    background-color: rgba(255, 169, 77, 0.12);
+    border-color: rgba(255, 169, 77, 0.45);
+}
+html[data-theme="dark"] .calendar-day.competition-day:hover {
+    background-color: rgba(255, 169, 77, 0.2);
+}
+html[data-theme="dark"] .calendar-day.competition-day .day-number,
+html[data-theme="dark"] .calendar-agenda-item.competition-day .calendar-agenda-status,
+html[data-theme="dark"] .calendar-agenda-competition {
+    color: #FFA94D;
+}
+html[data-theme="dark"] .calendar-day.competition-day .cal-session-indicator {
+    background: #FFA94D;
+    box-shadow: none;
+}
+html[data-theme="dark"] .cal-competition-indicator {
+    background: rgba(255, 169, 77, 0.2);
+    color: #FFD2A6;
+}
+html[data-theme="dark"] .calendar-day.session-done .cal-session-indicator,
+html[data-theme="dark"] .calendar-day.active-day.session-done .cal-session-indicator {
+    background: var(--mint);
+    box-shadow: none;
+}
+@media (max-width: 640px) {
+    html[data-theme="dark"] .calendar-agenda-item.active-day {
+        border-left-color: var(--action);
+    }
+    html[data-theme="dark"] .calendar-agenda-item.active-day .calendar-agenda-status {
+        color: var(--primary);
+    }
+    html[data-theme="dark"] .calendar-agenda-item.competition-day {
+        border-left-color: #FFA94D;
+    }
+    html[data-theme="dark"] .calendar-agenda-item.session-done {
+        border-left-color: var(--mint);
+    }
+    html[data-theme="dark"] .calendar-agenda-item.session-done .calendar-agenda-status {
+        color: var(--mint);
+    }
+    html[data-theme="dark"] .calendar-day.active-day.has-session .cal-dots::before {
+        background: var(--action);
+    }
+    html[data-theme="dark"] .calendar-day.competition-day.has-session .cal-dots::before {
+        background: #FFA94D;
+    }
+}
+
+/* École : cartes de cours sur fond sombre, la couleur du cours en liseré (pas de dégradé) */
+html[data-theme="dark"] .card.school-course-card {
+    background: var(--surface);
+    border: 1px solid var(--border-color);
+    border-top: 4px solid var(--course-color);
+    color: var(--text-dark);
+    box-shadow: none;
+}
+html[data-theme="dark"] .card.school-course-card:hover {
+    transform: none;
+    background: var(--surface-subtle);
+    box-shadow: none;
+}
+html[data-theme="dark"] .school-course-card .card-title,
+html[data-theme="dark"] .school-course-card .school-course-count {
+    color: var(--text-dark);
+}
+html[data-theme="dark"] .school-course-card .session-card-meta,
+html[data-theme="dark"] .school-course-card .school-course-line {
+    color: var(--text-muted);
+    opacity: 1;
+}
+html[data-theme="dark"] .school-course-day {
+    background: color-mix(in srgb, var(--course-color) 22%, transparent);
+    color: var(--text-dark);
+}
+html[data-theme="dark"] .school-course-card .school-course-progress {
+    background: var(--border-color);
+}
+html[data-theme="dark"] .school-course-card .school-course-progress span {
+    background: var(--course-color);
+}
+html[data-theme="dark"] .school-course-banner {
+    background: var(--surface);
+    border: 1px solid var(--border-color);
+    border-top: 4px solid var(--course-color);
+    color: var(--text-dark);
+    box-shadow: none;
+}
+html[data-theme="dark"] .school-course-banner h3 {
+    color: var(--text-dark);
+}
+html[data-theme="dark"] .school-banner-settings {
+    border-color: var(--border-color);
+    background: var(--surface-subtle);
+    color: var(--text-dark);
+}
+
+/* La bulle de messagerie se cache quand une fenêtre est ouverte (elle masquait du texte) */
+body.has-modal .chat-btn-float {
+    display: none;
+}
+
+/* --- Durée de l'exercice (obligatoire) puis chronométrage précis --- */
+.timing-duration {
+    margin-bottom: 0.35rem !important;
+}
+.timing-duration small {
+    font-weight: 700;
+    color: var(--mint);
+}
+.timing-or {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0.85rem 0 0.35rem;
+    font-size: 0.75rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+.timing-or::before,
+.timing-or::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border-color);
+}
+
+/* --- Ancien bloc sans durée : à compléter --- */
+.duration-missing {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 36px;
+    padding: 0 0.75rem;
+    border: 1px dashed #FFA94D;
+    border-radius: var(--radius-full);
+    background: rgba(255, 169, 77, 0.1);
+    color: #FFA94D;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+}
+.duration-missing .ui-icon {
+    width: 16px;
+    height: 16px;
+    margin: 0;
+}
+.duration-missing-text {
+    font-style: normal;
+    color: #FFA94D;
+}
+
+/* Carte de bloc : icônes modifier / supprimer alignées à droite */
+.library-card-top > .library-card-icons {
+    margin-left: auto;
+    margin-right: 0;
+}

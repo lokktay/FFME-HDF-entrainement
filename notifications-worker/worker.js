@@ -1,5 +1,5 @@
 /**
- * Worker Cloudflare — envoi des notifications push de HDF Climbing.
+ * Worker Cloudflare — envoi des notifications push de Top Training.
  *
  * Toutes les routes : POST, en-tête Authorization: Bearer <jeton Firebase de l'utilisateur connecté>
  *

@@ -1,10 +1,10 @@
 {
-  "name": "HDF Climbing",
-  "short_name": "HDF Climbing",
+  "name": "Top Training",
+  "short_name": "Top Training",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#F1F5F9",
-  "theme_color": "#0055A4",
+  "background_color": "#071526",
+  "theme_color": "#071526",
   "icons": [
     {
       "src": "icon-192.png",

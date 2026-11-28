@@ -15,21 +15,22 @@
 
 const TAB_TUTORIALS = {
     'coach-dashboard': {
-        version: 1,
+        version: 2,
         title: 'Séances & Blocs',
         steps: [
             {
-                title: 'Votre espace entraînement',
-                text: "Ici, vous préparez les entraînements : des blocs (exercices) que vous assemblez en séances, puis que vous attribuez à vos membres."
+                title: 'Séances ou blocs',
+                text: "Les blocs sont vos exercices ; une séance enchaîne plusieurs blocs. Passez des uns aux autres avec ce bouton.",
+                target: '#library-switch'
             },
             {
-                title: 'Créer un bloc ou une séance',
-                text: "« Créer un bloc » : un exercice avec sa catégorie et ses consignes. « Créer une séance » : choisissez des blocs et mettez-les dans l'ordre.",
-                target: '#coach-dashboard-space > .flex-between'
+                title: 'Créer',
+                text: "Le bouton menthe crée une séance (ou un bloc, quand vous êtes sur « Blocs »).",
+                target: '#library-create'
             },
             {
                 title: 'Trois bibliothèques',
-                text: "Mes séances : visibles par vous seul. Bibliothèque du club : partagées avec votre club. Bibliothèque : partagées par tous les clubs, à dupliquer pour les reprendre à votre compte.",
+                text: "Mes séances : visibles par vous seul. Club : partagées avec votre club. Bibliothèque commune : partagées par tous les clubs, à dupliquer pour les reprendre à votre compte.",
                 target: '#coach-session-tabs'
             },
             {
@@ -46,15 +47,8 @@ const TAB_TUTORIALS = {
                 when: () => hasCoachRights()
             },
             {
-                title: 'Vos blocs',
-                text: "Tous vos exercices sont rangés ici. Filtrez-les par catégorie ou recherchez-les par nom.",
-                target: '#coach-blocks-grid'
-            },
-            {
-                title: 'Activités & alertes',
-                text: "Quand un membre termine une séance ou signale une grosse fatigue, l'information apparaît en haut de cet onglet.",
-                target: '#coach-notifications',
-                requiresTarget: true
+                title: 'Chronométrer un bloc',
+                text: "Dans un bloc, indiquez séries, répétitions, temps d'effort et de repos : l'athlète aura le chrono prêt à lancer. Dans une séance, choisissez le repos entre deux blocs."
             }
         ]
     },
@@ -101,37 +95,61 @@ const TAB_TUTORIALS = {
         ]
     },
     'athlete-sessions': {
-        version: 1,
-        title: 'Mes séances',
+        version: 3,
+        title: 'Accueil',
         steps: [
             {
-                title: 'Vos séances à faire',
-                text: "Les séances que vos coachs vous ont attribuées. Une séance à faire deux fois dans la semaine apparaît deux fois.",
-                target: '#classic-sessions-grid'
+                title: 'Votre prochaine séance',
+                text: "En haut de l'accueil : la prochaine séance que vos coachs vous ont attribuée. Touchez « Commencer la séance » pour la lancer.",
+                target: '#home-athlete-summary .home-hero',
+                when: () => !isHomeCoachView()
+            },
+            {
+                title: 'Ma semaine',
+                text: "Le nombre de séances faites cette semaine, votre effort moyen et un petit graphique jour par jour.",
+                target: '#home-athlete-summary .home-week',
+                when: () => !isHomeCoachView()
             },
             {
                 title: 'Faire une séance',
-                text: "Ouvrez une séance (ici un exemple) pour voir ses exercices dans l'ordre. Sous chaque exercice, glissez le curseur pour noter votre effort de 1 à 10.",
+                text: "Ouvrez une séance (ici un exemple) : les exercices s'affichent un par un. Notez votre effort de 1 à 10 d'un toucher, puis « Exercice suivant ».",
                 demo: 'session',
-                target: '.rpe-container'
+                target: '.rpe-container',
+                when: () => !isHomeCoachView()
             },
             {
                 title: 'Le chronomètre',
                 text: "L'icône chronomètre, en haut de la séance, lance un minuteur travail / repos avec des bips.",
                 demo: 'session',
-                target: '.tutorial-demo-chrono'
+                target: '.tutorial-demo-chrono',
+                when: () => !isHomeCoachView()
             },
             {
                 title: 'Le bilan',
                 text: "En fin de séance, remplissez le bilan : plaisir, difficulté, fatigue et une note libre. Validez : votre coach le reçoit.",
                 demo: 'sessionReview',
-                target: '.session-review-metrics'
+                target: '.session-review-metrics',
+                when: () => !isHomeCoachView()
             },
             {
-                title: 'Historique',
-                text: "Vos séances terminées sont rangées ici. Vous pouvez les rouvrir pour revoir ce que vous avez fait.",
-                target: '#done-sessions-grid'
+                title: 'Coach ou grimpeur',
+                text: "Vous encadrez et vous grimpez aussi ? Choisissez ici votre accueil : « Coach » pour préparer et suivre, « Grimpeur » pour vos propres séances.",
+                target: '#home-view-switch',
+                when: () => canCreateSessions()
+            },
+            {
+                title: 'Mes prochains cours',
+                text: "Vos cours des deux prochaines semaines. « Pas encore de séance » : touchez « Choisir » pour la prévoir à l'avance.",
+                target: '#home-coach .home-row-card.is-missing',
+                requiresTarget: true,
+                when: () => isHomeCoachView()
+            },
+            {
+                title: 'Suivi de mes groupes',
+                text: "Pour chaque membre de vos groupes suivis : séances en attente / jours d'entraînement prévus. En menthe, il manque des séances à planifier. Activez-le dans « Gérer mes groupes ».",
+                when: () => isHomeCoachView() && hasCoachRights()
             }
+
         ]
     },
     'athlete-club-members': {
@@ -267,7 +285,32 @@ const TAB_TUTORIALS = {
 // Tutoriels de mise à jour : le plus récent en premier. Chacun s'affiche une seule fois, à l'ouverture de l'appli.
 // Exemple :
 // { id: 'maj-2027-01', title: 'Nouveautés de janvier', steps: [ { title: '…', text: '…' } ] }
-const UPDATE_TUTORIALS = [];
+const UPDATE_TUTORIALS = [
+    {
+        id: 'maj-2026-12-top-training',
+        title: 'Bienvenue sur Top Training',
+        steps: [
+            {
+                title: 'Un nouveau look',
+                text: "L'appli change de nom et d'allure : Top Training, en bleu nuit et menthe, pensée pour être plus claire et plus agréable à lire."
+            },
+            {
+                title: 'Un vrai accueil',
+                text: "Le premier onglet devient « Accueil ». Grimpeur : votre prochaine séance et votre semaine. Encadrant : vos cours à préparer et le suivi de vos groupes."
+            },
+            {
+                title: 'La cloche',
+                text: "En haut de l'écran, la cloche rassemble vos notifications et les nouveautés de l'appli. Un point menthe signale ce que vous n'avez pas encore lu.",
+                target: '#nav-notifications'
+            },
+            {
+                title: 'Des blocs plus riches',
+                text: "En créant un bloc, mettez vos consignes en gras, en italique, en couleur ou dans une autre police, et ajoutez jusqu'4 photos.",
+                when: () => canCreateSessions()
+            }
+        ]
+    }
+];
 
 let activeTutorial = null;
 let tutorialPendingTimer = null;
@@ -532,15 +575,16 @@ function tutorialDemoCalendar() {
 
 const TUTORIAL_CHRONO_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M10 2.5h4M18.5 6.5l1.5-1.5"/></svg>';
 
-function tutorialDemoRpe(value, label, color) {
+function tutorialDemoScale(value) {
+    return `<div class="sv-effort-scale">${Array.from({ length: 10 }, (_, index) => index + 1).map(item =>
+        `<span class="sv-effort-value${item === value ? ' is-selected' : ''}">${item}</span>`).join('')}</div>`;
+}
+function tutorialDemoRpe(value) {
     return `
-        <div class="rpe-container">
-            <div class="rpe-header">
-                <span class="rpe-title">Ressenti d'effort</span>
-                <span class="rpe-badge" style="background-color:${color};">${value}/10 · ${label}</span>
-            </div>
-            <input type="range" class="rpe-slider-custom" min="1" max="10" value="${value}" style="--rpe-color:${color};" disabled tabindex="-1">
-            <div class="rpe-scale-labels"><span>1 - Repos</span><span>5 - Moyen</span><span>10 - Max</span></div>
+        <div class="sv-effort rpe-container">
+            <span class="sv-effort-title">Effort ressenti</span>
+            ${tutorialDemoScale(value)}
+            <div class="sv-effort-legend"><span>1 · très facile</span><span>10 · maximal</span></div>
         </div>`;
 }
 
@@ -564,34 +608,32 @@ const TUTORIAL_DEMOS = {
         <div class="tutorial-demo-report">
             <h3>Force & doigts <small>· réalisée</small></h3>
             <div class="tutorial-demo-metrics">
-                ${tutorialDemoMetric('Plaisir', 8, 'var(--ffme-blue)')}
-                ${tutorialDemoMetric('Difficulté', 6, '#F59E0B')}
-                ${tutorialDemoMetric('Fatigue', 7, 'var(--ffme-red)')}
+                ${tutorialDemoMetric('Plaisir', 8, 'var(--mint)')}
+                ${tutorialDemoMetric('Difficulté', 6, 'var(--primary)')}
+                ${tutorialDemoMetric('Fatigue', 7, '#FFA94D')}
             </div>
             <div class="tutorial-demo-note">Dur sur la fin, mais j'ai tenu toutes les suspensions.</div>
         </div>`,
     session: () => `
         <div class="tutorial-demo-session-head"><strong>Force & doigts</strong><span class="btn-outline chrono-toggle tutorial-demo-chrono">${TUTORIAL_CHRONO_ICON}</span></div>
-        <div class="athlete-block-card">
-            <div class="card-category" style="margin-bottom:0.5rem;">Échauffement</div>
-            <div style="font-weight:800; font-size:1.05rem; margin-bottom:0.4rem; color:var(--ffme-blue-dark);">1. Mobilité et voies faciles</div>
-            <div style="font-size:0.9rem; color:var(--text-dark);">15 min de mobilité, puis 3 voies faciles en continu.</div>
-            ${tutorialDemoRpe(3, 'Très facile', '#22C55E')}
-        </div>
-        <div class="athlete-block-card">
-            <div class="card-category" style="margin-bottom:0.5rem;">Force</div>
-            <div style="font-weight:800; font-size:1.05rem; margin-bottom:0.4rem; color:var(--ffme-blue-dark);">2. Suspensions 10 s / 20 s</div>
-            <div style="font-size:0.9rem; color:var(--text-dark);">5 séries de 6 suspensions sur réglette de 20 mm.</div>
-            ${tutorialDemoRpe(8, 'Très dur', '#F97316')}
-        </div>`,
+        <div class="sv-progress"><div class="sv-progress-label">Exercice 2 sur 3</div><div class="sv-segments"><span class="sv-segment is-done"></span><span class="sv-segment is-current"></span><span class="sv-segment"></span></div></div>
+        <article class="sv-step is-done"><div class="sv-step-head"><span class="sv-step-number">✓</span><span class="sv-step-title"><strong>Mobilité et voies faciles</strong></span></div></article>
+        <article class="sv-step is-open">
+            <div class="sv-step-head"><span class="sv-step-number">2</span><span class="sv-step-title"><strong>Suspensions</strong></span><span class="card-category">Force</span></div>
+            <div class="sv-step-body">
+                <div class="timing-stats"><div class="timing-stat"><strong>5</strong><span>séries</span></div><div class="timing-stat"><strong>6 × 10 s</strong><span>répétitions</span></div><div class="timing-stat"><strong>20 s</strong><span>repos</span></div></div>
+                ${tutorialDemoRpe(8)}
+                <span class="btn-primary sv-next tutorial-demo-button">Exercice suivant</span>
+            </div>
+        </article>`,
     sessionReview: () => `
         <section class="session-review">
             <div class="session-review-heading"><div><h3>Bilan de la séance</h3><p>Comment s'est passée ta séance dans l'ensemble ?</p></div></div>
             <div class="session-review-metrics">
                 ${[['Plaisir', 8, 'Aucun', 'Énorme'], ['Difficulté', 6, 'Très facile', 'Extrême'], ['Fatigue', 7, 'Frais', 'Épuisé']].map(([label, value, low, high]) => `
                 <div class="review-metric">
-                    <div class="review-metric-top"><label>${label}</label><span class="review-metric-value"><span>${value}</span>/10</span></div>
-                    <input type="range" class="rpe-slider-custom review-slider" min="1" max="10" value="${value}" disabled tabindex="-1">
+                    <div class="review-metric-top"><span class="review-metric-label">${label}</span><span class="review-metric-value"><span>${value}</span>/10</span></div>
+                    ${tutorialDemoScale(value)}
                     <div class="review-metric-scale"><span>${low}</span><span>${high}</span></div>
                 </div>`).join('')}
             </div>

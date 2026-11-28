@@ -291,7 +291,7 @@ service cloud.firestore {
           resource.data.get('sessionSnapshot', null) == null &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sessionSnapshot']) &&
           snapshot is map &&
-          snapshot.keys().hasOnly(['id', 'name', 'clubId', 'authorId', 'isShared', 'blocks']) &&
+          snapshot.keys().hasOnly(['id', 'name', 'clubId', 'authorId', 'isShared', 'blocks', 'intensity']) &&
           snapshot.id == resource.data.sessionId &&
           snapshot.name == session.get('name', '') &&
           snapshot.clubId == resource.data.clubId &&
@@ -639,6 +639,7 @@ service cloud.firestore {
       allow read: if isAuth() &&
         (resource.data.userId == request.auth.uid ||
          isLinkedParentInClub(resource.data.userId, resource.data.clubId) ||
+         isClubManager(resource.data.clubId) ||
          canRunSchoolCourse(get(/databases/$(database)/documents/schoolCourses/$(resource.data.courseId)).data));
       allow create, update: if isAuth() &&
         viewId == request.resource.data.courseId + '_' + request.resource.data.userId &&
@@ -650,8 +651,10 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/schoolCourses/$(request.resource.data.courseId)) &&
         get(/databases/$(database)/documents/schoolCourses/$(request.resource.data.courseId)).data.clubId == request.resource.data.clubId &&
         canRunSchoolCourse(get(/databases/$(database)/documents/schoolCourses/$(request.resource.data.courseId)).data);
+      // Le gérant peut toujours retirer ces vues (suppression d'un cours), même si le cours n'existe plus.
       allow delete: if isAuth() &&
-        canRunSchoolCourse(get(/databases/$(database)/documents/schoolCourses/$(resource.data.courseId)).data);
+        (isClubManager(resource.data.clubId) ||
+         canRunSchoolCourse(get(/databases/$(database)/documents/schoolCourses/$(resource.data.courseId)).data));
     }
 
     // 5. Attributions : les élèves ne lisent que leurs séances et leurs bilans.

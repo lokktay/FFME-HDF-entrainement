@@ -19,7 +19,7 @@ const PUSH_CONFIG = {
     vapidPublicKey: 'BGqDTg1tHGMWQruHyu2-a5ja98SZdLOsbnx4HivLZ_ls4ismuFCKUJtPL1P1IW68RO-cfmqevGwkHQsigFGXBtI' // clé publique VAPID (non secrète)
 };
 
-const defaultCategories = ['Échauffement', 'Physique', 'Volume', 'Rési', 'Force', 'Lecture', 'Mental', 'Débrief'];
+const defaultCategories = ['Échauffement', 'Physique', 'Volume', 'Rési', 'Force', 'Agrès', 'Lecture', 'Mental', 'Débrief'];
 
 // Couleur associée à chaque thème (pastille + liseré latéral des blocs)
 const DEFAULT_CATEGORY_COLORS = {
@@ -28,6 +28,7 @@ const DEFAULT_CATEGORY_COLORS = {
     'Volume': '#0EA5E9',
     'Rési': '#8B5CF6',
     'Force': '#DB2777',
+    'Agrès': '#14B8A6',
     'Lecture': '#10B981',
     'Mental': '#6366F1',
     'Débrief': '#64748B'
@@ -77,6 +78,25 @@ let adminReturnClubId = null;
 let currentMonth = new Date().getMonth(); let currentYear = new Date().getFullYear();
 let selectedDateForNote = null; let selectedUserIdForCalendar = null;
 let editingBlockId = null; let editingSessionId = null; let builderBlocks = [];
+let builderRests = [];
+let builderIntensity = 0; // intensité prévue de la séance en construction (1 à 10, 0 = non précisée)
+function getSessionIntensity(session) {
+    const value = Math.round(Number(session && session.intensity));
+    return value >= 1 && value <= 10 ? value : 0;
+}
+function renderSessionIntensityScale() {
+    const scale = document.getElementById('session-intensity-scale');
+    if(!scale) return;
+    scale.innerHTML = Array.from({ length: 10 }, (_, index) => index + 1).map(value =>
+        `<button type="button" class="sv-effort-value${value === builderIntensity ? ' is-selected' : ''}" aria-pressed="${value === builderIntensity}" aria-label="Intensité ${value} sur 10" onclick="setBuilderIntensity(${value})">${value}</button>`
+    ).join('');
+}
+// Toucher la valeur déjà choisie la retire
+function setBuilderIntensity(value) {
+    builderIntensity = builderIntensity === value ? 0 : value;
+    renderSessionIntensityScale();
+} // repos (secondes) APRÈS chaque bloc de la séance en construction, aligné sur builderBlocks
+let currentSessionBlocks = []; // blocs de la séance ouverte par l'athlète (chrono pré-rempli)
 let isSavingSession = false;
 let viewedAssignmentId = null; // Déclarée UNE SEULE FOIS ici
 let currentSessionFilter = 'Toutes'; let coachBlockSearch = ''; let coachSessionSearch = ''; 
@@ -112,6 +132,7 @@ function escapeHtml(value) {
 
 // === ICÔNES (même style trait que les onglets ; remplacent les émojis) ===
 const UI_ICON_PATHS = {
+    clock: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5V9.5M10 2.5h4M18.5 6.5l1.5-1.5"/>',
     edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
     trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/>',
     copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
@@ -1518,6 +1539,8 @@ function startRealtimeListeners(clubId) {
 }
 
 function refreshCurrentTab() {
+    // Cloche du bandeau (et liste ouverte) toujours à jour
+    if(currentUser) renderNotifications();
     if(document.getElementById('platform-admin-space').classList.contains('active')) return;
     if(document.getElementById('coach-dashboard-space').classList.contains('active')) renderCoachDashboard();
     if(document.getElementById('coach-athletes-space').classList.contains('active')) renderCoachAthletes();
@@ -1552,7 +1575,11 @@ function toGlobalLibraryBlocks(blockSnapshots) {
         title: String(block.title || '').slice(0, 200),
         description: String(block.description || '').slice(0, 5000),
         // Les photos restent réservées au club : la bibliothèque commune ne reprend que le texte mis en forme
-        descriptionHtml: String(block.descriptionHtml || '').slice(0, BLOCK_DESCRIPTION_HTML_MAX)
+        descriptionHtml: String(block.descriptionHtml || '').slice(0, BLOCK_DESCRIPTION_HTML_MAX),
+        timing: getBlockTiming(block),
+        duration: getBlockDurationInput(block) || null,
+        categories: getBlockCategories(block),
+        restAfter: getRestSeconds(block.restAfter)
     }));
 }
 
@@ -1613,6 +1640,7 @@ async function importGlobalLibrarySession(entryId) {
             id: 'sess_' + stamp,
             name: makeUniqueSessionName(entry.name || 'Séance importée', '', false),
             blocks: blockIds,
+            blockRests: (entry.blocks || []).map(block => getRestSeconds(block.restAfter)),
             clubId: currentUser.clubId,
             authorId: currentUser.id,
             isShared: false,
@@ -1842,9 +1870,9 @@ function renderAdminMetrics(period, events, recentEvents) {
         data: {
             labels: bucketLabels,
             datasets: [
-                { label: 'Comptes actifs', data: [...trends.values()].map(item => item.activeAccounts.size), borderColor: '#0055A4', backgroundColor: 'rgba(0, 85, 164, 0.1)', tension: 0.25 },
-                { label: 'Séances créées', data: [...trends.values()].map(item => item.sessionsCreated), borderColor: '#0284C7', backgroundColor: 'rgba(2, 132, 199, 0.1)', tension: 0.25 },
-                { label: 'Séances réalisées', data: [...trends.values()].map(item => item.sessionsCompleted), borderColor: '#10B981', backgroundColor: 'rgba(16, 185, 129, 0.1)', tension: 0.25 }
+                { label: 'Comptes actifs', data: [...trends.values()].map(item => item.activeAccounts.size), borderColor: '#5B9BFF', backgroundColor: 'rgba(91, 155, 255, 0.12)', tension: 0.25 },
+                { label: 'Séances créées', data: [...trends.values()].map(item => item.sessionsCreated), borderColor: '#FFA94D', backgroundColor: 'rgba(255, 169, 77, 0.12)', tension: 0.25 },
+                { label: 'Séances réalisées', data: [...trends.values()].map(item => item.sessionsCompleted), borderColor: '#2EE6A6', backgroundColor: 'rgba(46, 230, 166, 0.12)', tension: 0.25 }
             ]
         },
         options: {
@@ -2508,7 +2536,7 @@ function showApp() {
     if (hasCoachRights()) {
         coachTabs.forEach(el => el.style.display = 'inline-block');
         document.querySelectorAll('.athlete-only').forEach(el => el.style.display = 'none');
-        switchTab('coach-dashboard');
+        switchTab('athlete-sessions');
         updateCategorySelect();
     } else {
         coachTabs.forEach(el => el.style.display = 'none');
@@ -2538,6 +2566,8 @@ function switchTab(tab) {
     document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
     document.querySelectorAll('nav button').forEach(el => el.classList.remove('active'));
     const target = document.getElementById(tab + '-space');
+    // Permet d'adapter l'écran à l'onglet (ex. pas de bulle de messagerie dans « Séances & blocs »)
+    document.body.dataset.tab = tab;
     if(!target) return;
     target.classList.add('active');
     saveActiveTab(tab);
@@ -2563,6 +2593,7 @@ function switchTab(tab) {
 }
 function openModal(id) {
     document.getElementById(id).style.display = 'flex';
+    document.body.classList.add('has-modal');
     if(id === 'modal-view-session') {
         // Pas de messagerie pendant la visualisation d'une séance
         document.body.classList.add('session-view-open');
@@ -2572,6 +2603,9 @@ function openModal(id) {
 }
 function closeModal(id) {
     document.getElementById(id).style.display = 'none';
+    if(![...document.querySelectorAll('.modal-overlay')].some(overlay => overlay.style.display === 'flex')) {
+        document.body.classList.remove('has-modal');
+    }
     if(id === 'modal-view-session') {
         document.body.classList.remove('session-view-open');
         resetTimer();
@@ -2596,57 +2630,183 @@ async function pushNotification(text) {
         alert("Impossible d'enregistrer la notification : " + error.message);
     }
 }
+// === NOTIFICATIONS ET NOUVEAUTÉS (cloche du bandeau) ===
+// « Activité » : demandes de rôle et historique des notifications du club (encadrants).
+// « Nouveautés » : le journal des changements de l'appli, pour tout le monde.
+// À chaque mise en ligne qui change quelque chose pour les utilisateurs : ajouter une entrée EN TÊTE de PATCH_NOTES
+// (id unique et croissant, ex. '2026-12-05'). Types : 'added' (ajout), 'changed' (modification), 'removed' (retrait).
+const PATCH_NOTES = [
+    {
+        id: '2026-11-28',
+        date: '28 novembre 2026',
+        title: 'Bienvenue sur Top Training',
+        changes: [
+            { type: 'added', text: "Nouveau nom et nouveau look : Top Training, en bleu nuit et menthe." },
+            { type: 'added', text: "Onglet « Accueil » : votre prochaine séance et votre semaine. Pour les encadrants, un tableau de bord : cours à préparer et suivi des groupes (séances à planifier pour chaque membre)." },
+            { type: 'added', text: "Les encadrants qui grimpent aussi choisissent leur accueil : « Coach » ou « Grimpeur »." },
+            { type: 'added', text: "Suivi des groupes sur l'accueil : cochez « Afficher le suivi sur l'accueil » dans « Gérer mes groupes »." },
+            { type: 'added', text: "Cette cloche : l'historique des notifications et les nouveautés de l'appli." },
+            { type: 'added', text: "Dans la vue d'un groupe : « Ajouter à l'écran d'accueil » pour suivre ses séances à planifier." },
+            { type: 'changed', text: "Blocs : consignes en gras, italique, couleur ou autre police, et jusqu'à 4 photos par bloc." },
+            { type: 'added', text: "Blocs chronométrés : séries, répétitions, temps d'effort et de repos, repos entre les séries. Le chrono de la séance est prêt à lancer." },
+            { type: 'added', text: "Création de séance : choisissez le temps de repos entre deux blocs ; l'athlète le lance d'un geste." },
+            { type: 'changed', text: "Faire une séance : exercice par exercice, avec la progression, les chiffres clés, l'effort de 1 à 10 en un toucher et « Exercice suivant »." },
+            { type: 'changed', text: "Onglet « Séances & blocs » repensé : Séances ou Blocs, cartes plus lisibles avec la durée estimée, bouton « Créer »." },
+            { type: 'added', text: "Nouvelle catégorie « Agrès », et un bloc peut maintenant avoir plusieurs catégories." },
+            { type: 'added', text: "Intensité prévue (1 à 10) choisie par le coach pour chaque séance ; avec la durée estimée, elle s'affiche sur l'accueil de l'athlète." },
+            { type: 'changed', text: "« Ma semaine » montre les jours où une séance est prévue, et passe en menthe quand elle est faite." },
+            { type: 'changed', text: "Bilan de la séance : plaisir, difficulté et fatigue se notent de 1 à 10 d'un toucher." },
+            { type: 'added', text: "Chaque bloc a maintenant une durée (estimée ou calculée avec le chrono) : la durée de la séance s'affiche toujours. Les anciens blocs sans durée sont signalés « Durée à compléter »." },
+            { type: 'changed', text: "Toute l'appli aux couleurs Top Training : calendrier, école d'escalade, graphiques, badges et boutons." },
+            { type: 'changed', text: "Le gérant du club peut supprimer un cours de l'école d'escalade." },
+            { type: 'changed', text: "La messagerie passe aux couleurs de Top Training." },
+            { type: 'removed', text: "Le mode clair : l'appli est désormais uniquement en mode sombre." },
+            { type: 'removed', text: "Les boutons de création sur l'accueil : créez vos séances et blocs depuis l'onglet « Séances »." }
+        ]
+    }
+];
+const PATCH_NOTE_LABELS = { added: 'Ajout', changed: 'Modifié', removed: 'Retiré' };
+let notificationCenterTab = 'news';
+
+function getNotificationSeenKey(kind) {
+    return `tt-${kind}-seen:${currentUser ? currentUser.id : ''}`;
+}
+function getNotificationSeen(kind) {
+    try { return localStorage.getItem(getNotificationSeenKey(kind)) || ''; } catch(error) { return ''; }
+}
+function markNotificationSeen(kind, value) {
+    try { localStorage.setItem(getNotificationSeenKey(kind), String(value)); } catch(error) { /* stockage indisponible */ }
+}
+function canSeeActivity() {
+    return hasCoachRights() || isClubManager();
+}
+function getPendingRoleRequests() {
+    return isClubManager() ? clubRoleRequests.filter(request => request.status === 'pending') : [];
+}
+function hasUnreadNews() {
+    return Boolean(PATCH_NOTES.length && getNotificationSeen('news') < PATCH_NOTES[0].id);
+}
+function hasUnreadActivity() {
+    if(!canSeeActivity()) return false;
+    if(getPendingRoleRequests().length) return true;
+    const seenAt = Number(getNotificationSeen('activity')) || 0;
+    return clubNotifications.some(notification => Number(notification.timestamp) > seenAt);
+}
+function updateNotificationBell() {
+    const dot = document.getElementById('notif-dot');
+    if(!dot || !currentUser) return;
+    const unread = hasUnreadNews() || hasUnreadActivity();
+    dot.hidden = !unread;
+    document.getElementById('nav-notifications').setAttribute('aria-label', unread ? 'Notifications et nouveautés (non lues)' : 'Notifications et nouveautés');
+}
+
 function renderNotifications() {
-    const panel = document.getElementById('coach-notifications');
-    const list = document.getElementById('notifications-list');
     const allList = document.getElementById('all-notifications-list');
-    const roleRequests = isClubManager() ? clubRoleRequests.filter(request => request.status === 'pending') : [];
-    const requestHtml = roleRequests.map(request => `
+    const requestHtml = getPendingRoleRequests().map(request => `
         <div class="notif-item role-request-item">
             <div><strong>Demande de rôle de ${escapeHtml(request.requesterName)}</strong><br>
                 <span>${getRoleLabel(request.requestedRole)} · ${new Date(request.createdAt || Date.now()).toLocaleString('fr-FR')}</span>
             </div>
             <div class="club-membership-actions">
-                <button class="btn-primary" onclick="resolveRoleRequest('${request.id}', 'approved')">Accorder</button>
-                <button class="btn-outline" onclick="resolveRoleRequest('${request.id}', 'rejected')">Refuser</button>
+                <button class="btn-primary" onclick="resolveRoleRequest('${escapeHtml(request.id)}', 'approved')">Accorder</button>
+                <button class="btn-outline" onclick="resolveRoleRequest('${escapeHtml(request.id)}', 'rejected')">Refuser</button>
             </div>
         </div>
     `).join('');
-    const hasNotifications = clubNotifications && clubNotifications.length > 0;
+    const notificationsHtml = clubNotifications.map(n => `<div class="notif-item"><span class="notif-date">${escapeHtml(n.date)}</span> <span>${escapeHtml(n.text)}</span></div>`).join('');
+    if(allList) allList.innerHTML = requestHtml + notificationsHtml || '<p class="home-muted">Aucune notification pour le moment.</p>';
+    updateNotificationBell();
+}
 
-    if(hasNotifications || requestHtml) {
-        panel.style.display = 'block';
-        list.innerHTML = requestHtml + (hasNotifications ? clubNotifications.slice(0, 3).map(n => `<div class="notif-item"><span class="notif-date">${escapeHtml(n.date)}</span> <span>${escapeHtml(n.text)}</span></div>`).join('') : '');
-        allList.innerHTML = requestHtml + (hasNotifications ? clubNotifications.map(n => `<div class="notif-item"><span class="notif-date">${escapeHtml(n.date)}</span> <span>${escapeHtml(n.text)}</span></div>`).join('') : '');
+function renderPatchNotes() {
+    const list = document.getElementById('patch-notes-list');
+    if(!list) return;
+    list.innerHTML = PATCH_NOTES.map(note => `
+        <article class="patch-note">
+            <div class="patch-note-head"><strong>${escapeHtml(note.title)}</strong><span>${escapeHtml(note.date)}</span></div>
+            <ul>${note.changes.map(change => `<li><span class="patch-tag patch-tag-${escapeHtml(change.type)}">${escapeHtml(PATCH_NOTE_LABELS[change.type] || 'Info')}</span><span>${escapeHtml(change.text)}</span></li>`).join('')}</ul>
+        </article>`).join('') || '<p class="home-muted">Aucune nouveauté pour le moment.</p>';
+}
+
+function setNotificationTab(tab) {
+    notificationCenterTab = tab === 'activity' && canSeeActivity() ? 'activity' : 'news';
+    const activity = notificationCenterTab === 'activity';
+    document.getElementById('all-notifications-list').hidden = !activity;
+    document.getElementById('patch-notes-list').hidden = activity;
+    document.querySelectorAll('#notif-center-tabs button').forEach(button => {
+        const selected = button.dataset.tab === notificationCenterTab;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    });
+    if(activity) {
+        renderNotifications();
+        markNotificationSeen('activity', Date.now());
     } else {
-        panel.style.display = 'none';
-        allList.innerHTML = "<p>Aucune notification.</p>";
+        renderPatchNotes();
+        if(PATCH_NOTES.length) markNotificationSeen('news', PATCH_NOTES[0].id);
     }
+    updateNotificationBell();
+}
+
+function openNotificationCenter(tab) {
+    const activityAllowed = canSeeActivity();
+    document.getElementById('notif-center-tabs').hidden = !activityAllowed;
+    const defaultTab = tab || (activityAllowed && (hasUnreadActivity() || !hasUnreadNews()) ? 'activity' : 'news');
+    renderNotifications();
+    setNotificationTab(defaultTab);
+    openModal('modal-all-notifications');
 }
 
 // === COACH : DASHBOARD / BUILDER ===
 function getMyClubObj() { return allClubs.find(c => c.id === currentUser.clubId) || { id: currentUser.clubId, name: currentUser.clubId ? 'Mon club' : 'Aucun club', categories: defaultCategories }; }
 
+// Catégories proposées au club : les siennes + les nouvelles catégories par défaut (ex. « Agrès »),
+// pour que les clubs créés avant leur ajout les voient aussi.
+const ADDED_DEFAULT_CATEGORIES = ['Agrès'];
+function getClubCategories(club = getMyClubObj()) {
+    const own = Array.isArray(club.categories) ? club.categories : defaultCategories;
+    return [...own, ...ADDED_DEFAULT_CATEGORIES.filter(category => !own.includes(category))];
+}
+// Un bloc peut avoir plusieurs catégories ; `category` (la première) reste pour les anciennes versions.
+function getBlockCategories(block) {
+    if(!block) return [];
+    const list = Array.isArray(block.categories) && block.categories.length ? block.categories : [block.category];
+    return [...new Set(list.filter(category => typeof category === 'string' && category.trim()))].slice(0, 6);
+}
+function blockHasCategory(block, category) {
+    return category === 'Toutes' || getBlockCategories(block).includes(category);
+}
+
+// --- Choix des catégories dans la fenêtre du bloc (plusieurs possibles) ---
+let blockEditorCategories = [];
 function updateCategorySelect() {
-    const select = document.getElementById('block-category');
-    select.innerHTML = '';
-    getMyClubObj().categories.forEach(cat => select.innerHTML += `<option value="${escapeHtml(cat)}">${escapeHtml(cat)}</option>`);
+    renderBlockCategoryChips();
+}
+function renderBlockCategoryChips() {
+    const container = document.getElementById('block-category-chips');
+    if(!container) return;
+    const club = getMyClubObj();
+    const chips = getClubCategories(club).map(category => {
+        const selected = blockEditorCategories.includes(category);
+        return `<button type="button" class="category-chip${selected ? ' is-selected' : ''}" style="--cat-color:${getCategoryColor(category, club)};" aria-pressed="${selected}" data-category="${escapeHtml(category)}" onclick="toggleBlockCategory(this.dataset.category)"><span class="category-chip-dot" aria-hidden="true"></span>${escapeHtml(category)}</button>`;
+    }).join('');
     // Créer un thème modifie le club : réservé aux coachs et plus
-    if(hasCoachRights() || isClubManager()) select.innerHTML += `<option value="_new_" style="font-weight:700; color:var(--ffme-blue);">Nouvelle catégorie…</option>`;
-    enhanceSelect(select, {
-        placeholder: 'Choisir un thème',
-        avatar: categoryPickerDot,
-        search: getMyClubObj().categories.length > 8,
-        searchPlaceholder: 'Rechercher un thème…'
-    });
+    const add = hasCoachRights() || isClubManager()
+        ? `<button type="button" class="category-chip category-chip-add" onclick="openNewCategory()">${uiIcon('plus')}Nouvelle catégorie</button>`
+        : '';
+    container.innerHTML = chips + add;
+}
+function toggleBlockCategory(category) {
+    if(blockEditorCategories.includes(category)) blockEditorCategories = blockEditorCategories.filter(item => item !== category);
+    else if(blockEditorCategories.length < 6) blockEditorCategories = [...blockEditorCategories, category];
+    renderBlockCategoryChips();
 }
 let newCategoryColor = CATEGORY_COLOR_PALETTE[0];
-function checkNewCategory(s) {
-    if(s.value !== '_new_') return;
+function openNewCategory() {
     document.getElementById('new-category-name').value = '';
     // Couleur proposée par défaut : la première de la palette pas encore utilisée par le club
     const club = getMyClubObj();
-    const used = new Set((club.categories || []).map(cat => getCategoryColor(cat, club)));
+    const used = new Set(getClubCategories(club).map(cat => getCategoryColor(cat, club)));
     selectNewCategoryColor(CATEGORY_COLOR_PALETTE.find(color => !used.has(color)) || CATEGORY_COLOR_PALETTE[0]);
     openModal('modal-new-category');
 }
@@ -2669,17 +2829,16 @@ async function saveNewCategory() {
     const c = document.getElementById('new-category-name').value.trim();
     const club = getMyClubObj();
     if(!c) return alert("Saisissez un nom de catégorie.");
-    if(club.categories.includes(c)) return alert("Cette catégorie existe déjà.");
+    if(getClubCategories(club).includes(c)) return alert("Cette catégorie existe déjà.");
 
-    const categories = [...club.categories, c];
+    const categories = [...getClubCategories(club), c];
     const categoryColors = { ...(club.categoryColors || {}), [c]: newCategoryColor };
     try {
         await db.collection('clubs').doc(club.id).update({ categories, categoryColors });
         club.categories = categories;
         club.categoryColors = categoryColors;
-        updateCategorySelect();
-        document.getElementById('block-category').value = c;
-        enhanceSelect(document.getElementById('block-category'));
+        if(!blockEditorCategories.includes(c)) blockEditorCategories = [...blockEditorCategories, c];
+        renderBlockCategoryChips();
         closeModal('modal-new-category');
     } catch(error) {
         console.error("Erreur d'enregistrement de la catégorie:", error);
@@ -2695,7 +2854,7 @@ async function saveNewCategory() {
 const BLOCK_PHOTO_MAX = 4;
 const BLOCK_PHOTO_MAX_CHARS = 280000;          // ≈ 200 Ko par photo une fois compressée
 const BLOCK_DESCRIPTION_HTML_MAX = 20000;
-const BLOCK_TEXT_COLORS = ['#0F172A', '#DC2626', '#EA580C', '#16A34A', '#2563EB', '#9333EA'];
+const BLOCK_TEXT_COLORS = ['#F2F6FC', '#FF6B6B', '#FFA94D', '#2EE6A6', '#5B9BFF', '#C792FF']; // lisibles sur le fond sombre
 const BLOCK_FONTS = {
     default: { label: 'Police standard', css: '' },
     serif: { label: 'Classique', css: 'Georgia, "Times New Roman", serif', match: ['georgia', 'times'] },
@@ -2766,19 +2925,24 @@ function getValidPhotoIds(value) {
 function getBlockContentFields(block, { withPhotos = true } = {}) {
     const fields = {
         description: String((block && block.description) || ''),
-        descriptionHtml: String((block && block.descriptionHtml) || '').slice(0, BLOCK_DESCRIPTION_HTML_MAX)
+        descriptionHtml: String((block && block.descriptionHtml) || '').slice(0, BLOCK_DESCRIPTION_HTML_MAX),
+        timing: getBlockTiming(block),
+        duration: getBlockDurationInput(block) || null,
+        categories: getBlockCategories(block)
     };
     if(withPhotos) fields.photoIds = getValidPhotoIds(block && block.photoIds);
     return fields;
 }
 
 // Consignes d'un bloc prêtes à afficher (texte mis en forme ou texte brut) suivies de ses photos
-function renderBlockContent(block, { emptyText = '', withPhotos = true } = {}) {
+function renderBlockContent(block, { emptyText = '', withPhotos = true, withTiming = true } = {}) {
     const rich = block && block.descriptionHtml ? sanitizeRichText(block.descriptionHtml) : '';
     const text = rich
         ? `<div class="rich-text">${rich}</div>`
         : escapeHtml((block && block.description) || emptyText);
-    return text + (withPhotos ? renderBlockPhotos(block) : '');
+    // Séries, répétitions, efforts et repos du bloc en grands chiffres, avant les consignes
+    const timing = withTiming ? renderTimingStats(getBlockTiming(block)) : '';
+    return timing + text + (withPhotos ? renderBlockPhotos(block) : '');
 }
 function renderBlockPhotos(block) {
     const ids = getValidPhotoIds(block && block.photoIds);
@@ -2874,12 +3038,242 @@ function compressBlockPhoto(file) {
     });
 }
 
+// === CHRONOMÉTRAGE DES BLOCS ===
+// block.timing = { sets, reps, work, rest, setRest } (secondes pour les durées ; 0 = non renseigné).
+// Exemple « poutre » : 6 s de suspension, 4 s de repos, 6 fois = une série ; 4 séries ; 5 min entre les séries
+//   → { sets: 4, reps: 6, work: 6, rest: 4, setRest: 300 }.
+// Le temps de repos entre deux blocs d'une séance est rangé dans session.blockRests[i] (repos APRÈS le bloc i),
+// puis recopié dans chaque bloc figé (block.restAfter) pour les athlètes.
+const TIMING_LIMITS = { sets: 50, reps: 100, work: 3600, rest: 3600, setRest: 3600 };
+const SESSION_REST_CHOICES = [0, 30, 60, 90, 120, 180, 240, 300, 420, 600];
+
+function getBlockTiming(block) {
+    const timing = block && block.timing;
+    if(!timing || typeof timing !== 'object') return null;
+    const clean = {};
+    Object.entries(TIMING_LIMITS).forEach(([key, max]) => {
+        const value = Math.round(Number(timing[key]));
+        clean[key] = Number.isFinite(value) && value > 0 ? Math.min(value, max) : 0;
+    });
+    return Object.values(clean).some(value => value > 0) ? clean : null;
+}
+function getRestSeconds(value) {
+    const seconds = Math.round(Number(value));
+    return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 3600) : 0;
+}
+function getSessionRest(session, index) {
+    return getRestSeconds(session && Array.isArray(session.blockRests) ? session.blockRests[index] : 0);
+}
+// Saisie libre d'une durée : « 45 », « 45 s », « 1:30 », « 5 min », « 5min30 » → secondes (NaN si incompréhensible)
+function parseDuration(text) {
+    const value = String(text || '').trim().toLowerCase().replace(',', '.').replace(/\s+/g, ' ');
+    if(!value) return 0;
+    let match = value.match(/^(\d+)\s*:\s*(\d{1,2})$/);
+    if(match) return Number(match[1]) * 60 + Number(match[2]);
+    match = value.match(/^(\d+(?:\.\d+)?)\s*(?:min|mn|m)$/);
+    if(match) return Math.round(parseFloat(match[1]) * 60);
+    match = value.match(/^(\d+)\s*(?:min|mn|m)\s*(\d{1,2})\s*(?:s|sec)?$/);
+    if(match) return Number(match[1]) * 60 + Number(match[2]);
+    match = value.match(/^(\d+)\s*(?:s|sec|secondes?)?$/);
+    if(match) return Number(match[1]);
+    return NaN;
+}
+function formatDuration(seconds) {
+    if(!seconds) return '';
+    if(seconds < 60) return `${seconds} s`;
+    const minutes = Math.floor(seconds / 60);
+    const rest = seconds % 60;
+    return rest ? `${minutes} min ${String(rest).padStart(2, '0')}` : `${minutes} min`;
+}
+// Valeur affichée dans un champ de durée : « 45 » (secondes) ou « 5:00 »
+function formatDurationInput(seconds) {
+    if(!seconds) return '';
+    if(seconds < 60) return String(seconds);
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+// Durée totale estimée d'un bloc (null si on ne peut pas l'estimer)
+function estimateTimingSeconds(timing) {
+    if(!timing || !timing.work) return null;
+    const reps = timing.reps || 1;
+    const sets = timing.sets || 1;
+    const oneSet = reps * timing.work + (reps - 1) * timing.rest;
+    return sets * oneSet + (sets - 1) * timing.setRest;
+}
+// Phrase claire : « 4 séries de 6 × (6 s d'effort / 4 s de repos) · 5 min entre les séries »
+function describeTiming(timing) {
+    if(!timing) return '';
+    const parts = [];
+    const reps = timing.reps;
+    let inner = '';
+    if(timing.work) {
+        const effort = `${formatDuration(timing.work)} d'effort${timing.rest ? ` / ${formatDuration(timing.rest)} de repos` : ''}`;
+        inner = reps > 1 ? `${reps} × (${effort})` : effort;
+    } else if(reps) {
+        inner = `${reps} répétition${reps > 1 ? 's' : ''}`;
+    }
+    if(timing.sets > 1) parts.push(`${timing.sets} séries${inner ? ' de ' + inner : ''}`);
+    else if(inner) parts.push(inner);
+    else if(timing.sets === 1) parts.push('1 série');
+    if(timing.setRest && timing.sets !== 1) parts.push(`${formatDuration(timing.setRest)} entre les séries`);
+    const total = estimateTimingSeconds(timing);
+    if(total) parts.push(`≈ ${formatDuration(Math.round(total / 60) * 60 || total)}`);
+    return parts.join(' · ');
+}
+// Chiffres clés à afficher en grand dans une séance
+function getTimingStats(timing) {
+    if(!timing) return [];
+    const stats = [];
+    if(timing.sets) stats.push({ value: String(timing.sets), label: timing.sets > 1 ? 'séries' : 'série' });
+    if(timing.work && timing.reps > 1) stats.push({ value: `${timing.reps} × ${formatDuration(timing.work)}`, label: 'répétitions' });
+    else if(timing.work) stats.push({ value: formatDuration(timing.work), label: 'effort' });
+    else if(timing.reps) stats.push({ value: String(timing.reps), label: 'répétitions' });
+    if(timing.rest) stats.push({ value: formatDuration(timing.rest), label: 'repos entre répétitions' });
+    if(timing.setRest) stats.push({ value: formatDuration(timing.setRest), label: 'repos entre séries' });
+    return stats;
+}
+function renderTimingStats(timing) {
+    const stats = getTimingStats(timing);
+    if(!stats.length) return '';
+    return `<div class="timing-stats">${stats.map(stat => `<div class="timing-stat"><strong>${escapeHtml(stat.value)}</strong><span>${escapeHtml(stat.label)}</span></div>`).join('')}</div>`;
+}
+// Durée globale saisie pour un bloc (secondes, 0 si absente) ; 4 h au maximum
+function getBlockDurationInput(block) {
+    const seconds = Math.round(Number(block && block.duration));
+    return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 14400) : 0;
+}
+// Durée d'un bloc : calculée avec le chronométrage précis, sinon la durée globale (null si inconnue)
+function getBlockDuration(block) {
+    return estimateTimingSeconds(getBlockTiming(block)) || getBlockDurationInput(block) || null;
+}
+// Saisie en minutes : « 15 » = 15 min ; « 1:30 », « 90 s », « 1 h » aussi compris
+function parseMinutes(text) {
+    const value = String(text || '').trim().toLowerCase().replace(',', '.');
+    if(!value) return 0;
+    if(/^\d+(\.\d+)?$/.test(value)) return Math.round(parseFloat(value) * 60);
+    const hours = value.match(/^(\d+(?:\.\d+)?)\s*h(?:\s*(\d{1,2}))?$/);
+    if(hours) return Math.round(parseFloat(hours[1]) * 3600 + (hours[2] ? Number(hours[2]) * 60 : 0));
+    return parseDuration(value);
+}
+// Durée d'une séance : somme des durées des blocs + repos entre blocs (null si aucune durée connue)
+function estimateSessionSeconds(blocks, rests) {
+    let total = 0;
+    let known = false;
+    (blocks || []).forEach((block, index) => {
+        const seconds = getBlockDuration(block);
+        if(seconds) { total += seconds; known = true; }
+        if(index < blocks.length - 1) total += getRestSeconds(rests ? rests[index] : block && block.restAfter);
+    });
+    return known ? total : null;
+}
+
+// --- Saisie du chronométrage dans la fenêtre du bloc ---
+const TIMING_INPUTS = { sets: 'timing-sets', setRest: 'timing-set-rest', reps: 'timing-reps', work: 'timing-work', rest: 'timing-rest' };
+function setTimingInputs(timing) {
+    const value = timing || {};
+    document.getElementById('timing-sets').value = value.sets || '';
+    document.getElementById('timing-reps').value = value.reps || '';
+    document.getElementById('timing-work').value = formatDurationInput(value.work);
+    document.getElementById('timing-rest').value = formatDurationInput(value.rest);
+    document.getElementById('timing-set-rest').value = formatDurationInput(value.setRest);
+    updateTimingSummary();
+}
+// Lit les champs ; { error } si une durée n'est pas comprise
+function readTimingInputs() {
+    const raw = {};
+    for(const [key, id] of Object.entries(TIMING_INPUTS)) {
+        const text = document.getElementById(id).value;
+        const value = key === 'sets' || key === 'reps' ? (text.trim() ? Number(text) : 0) : parseDuration(text);
+        if(!Number.isFinite(value) || value < 0) {
+            return { error: `« ${text} » n'est pas compris. Écrivez par exemple 45 (secondes) ou 5:00 (minutes).` };
+        }
+        raw[key] = Math.round(value);
+    }
+    return { timing: getBlockTiming({ timing: raw }) };
+}
+function updateBlockDurationHint(timing) {
+    const hint = document.getElementById('block-duration-hint');
+    const required = document.getElementById('block-duration-required');
+    if(!hint || !required) return;
+    const computed = estimateTimingSeconds(timing);
+    required.textContent = computed ? 'facultatif' : 'obligatoire';
+    hint.textContent = computed
+        ? `Calculée avec le chronométrage : ≈ ${formatDuration(Math.max(60, Math.round(computed / 60) * 60))}. Vous pouvez laisser ce champ vide.`
+        : "Une durée globale suffit. Pour un exercice minuté, remplissez plutôt le chronométrage précis : la durée sera calculée.";
+}
+function updateTimingSummary() {
+    const summary = document.getElementById('timing-summary');
+    const preview = document.getElementById('timing-preview');
+    if(!summary || !preview) return;
+    const { timing, error } = readTimingInputs();
+    updateBlockDurationHint(error ? null : timing);
+    if(error) {
+        summary.textContent = error;
+        summary.classList.add('is-error');
+        preview.innerHTML = '';
+        return;
+    }
+    summary.classList.remove('is-error');
+    summary.textContent = timing ? describeTiming(timing) : "Rien à chronométrer pour ce bloc.";
+    // Petit schéma d'une série : effort (bleu) et repos (piste), puis le nombre de séries
+    if(timing && timing.work) {
+        const reps = Math.min(timing.reps || 1, 20);
+        const cells = [];
+        for(let index = 0; index < reps; index++) {
+            cells.push('<span class="timing-cell is-work"></span>');
+            if(index < reps - 1 && timing.rest) cells.push('<span class="timing-cell is-rest"></span>');
+        }
+        preview.innerHTML = `<span class="timing-preview-label">1 série</span><span class="timing-cells">${cells.join('')}${(timing.reps || 1) > 20 ? '<span class="timing-more">…</span>' : ''}</span>${timing.sets > 1 ? `<span class="timing-preview-sets">× ${timing.sets}</span>` : ''}`;
+    } else {
+        preview.innerHTML = '';
+    }
+}
+
+// --- Chrono de la séance pré-rempli ---
+function prefillBlockChrono(index) {
+    const block = currentSessionBlocks[index];
+    const timing = getBlockTiming(block);
+    if(!timing || !timing.work) return;
+    if(timerEl() && timerEl().dataset.state === 'running') {
+        alert("Un chrono est déjà en cours : arrêtez-le avant d'en préparer un autre.");
+        return;
+    }
+    resetTimer();
+    document.getElementById('timer-work').value = timing.work;
+    document.getElementById('timer-rest').value = timing.rest || 0;
+    document.getElementById('timer-rounds').value = timing.reps || 1;
+    document.getElementById('timer-sets').value = timing.sets || 1;
+    document.getElementById('timer-set-rest').value = formatDurationInput(timing.setRest) || '0';
+    const status = document.getElementById('timer-status');
+    if(status) status.textContent = `Prêt pour « ${block.title || 'l’exercice'} »`;
+    toggleChrono(true);
+}
+// Repos seul (entre deux blocs, ou entre les séries d'un bloc sans chrono d'effort) : démarre tout de suite
+function startRestCountdown(seconds, label) {
+    const duration = getRestSeconds(seconds);
+    if(!duration) return;
+    if(timerEl() && timerEl().dataset.state === 'running') {
+        alert("Un chrono est déjà en cours : arrêtez-le avant de lancer ce repos.");
+        return;
+    }
+    resetTimer();
+    ensureTimerAudio();
+    timerConfig = { mode: 'break', work: 0, rest: 0, reps: 1, sets: 1, setRest: 0, label: label || 'Repos' };
+    timerPhase = 'break';
+    timeRemaining = duration;
+    currentRound = 1;
+    currentSet = 1;
+    toggleChrono(true);
+    setTimerState('running');
+    updateTimerDisplay();
+    runTimerInterval();
+}
+
 // --- Éditeur de bloc ---
 let blockEditorPhotos = [];        // [{ id, data (photo nouvellement ajoutée) ou null (déjà enregistrée) }]
 let blockEditorSelection = null;
 
 function getBlockEditor() { return document.getElementById('block-desc'); }
-const BLOCK_COLOR_NAMES = ['Noir', 'Rouge', 'Orange', 'Vert', 'Bleu', 'Violet'];
+const BLOCK_COLOR_NAMES = ['Blanc', 'Rouge', 'Orange', 'Menthe', 'Bleu', 'Violet'];
 function initBlockEditorToolbar() {
     const colors = document.getElementById('block-color-panel');
     if(colors && !colors.childElementCount) {
@@ -2952,7 +3346,7 @@ function formatBlockText(command, value = null) {
     // Mise en forme en style CSS (et non en balises <font>) pour que la police choisie s'affiche bien
     document.execCommand('styleWithCSS', false, true);
     if(command === 'foreColor' && value === BLOCK_TEXT_COLORS[0]) {
-        document.execCommand('foreColor', false, '#0F172A');
+        document.execCommand('foreColor', false, BLOCK_TEXT_COLORS[0]);
     } else if(command === 'fontName') {
         const font = BLOCK_FONTS[value] || BLOCK_FONTS.default;
         // Police standard = police de l'appli (ce style n'est pas conservé à l'enregistrement : le texte reprend la police normale)
@@ -2971,6 +3365,9 @@ function setBlockEditorContent(block) {
     const dot = document.getElementById('block-color-dot');
     if(dot) dot.style.background = '';
     blockEditorPhotos = getValidPhotoIds(block && block.photoIds).map(id => ({ id, data: null }));
+    const durationInput = getBlockDurationInput(block);
+    document.getElementById('block-duration').value = durationInput ? String(Math.round(durationInput / 60 * 10) / 10).replace('.', ',') : '';
+    setTimingInputs(getBlockTiming(block));
     renderBlockEditorPhotos();
 }
 function renderBlockEditorPhotos() {
@@ -3031,16 +3428,16 @@ function openCreateBlock() {
     document.getElementById('modal-block-title-text').textContent = "Créer un Bloc";
     document.getElementById('block-title').value = '';
     setBlockEditorContent(null);
-    const categorySelect = document.getElementById('block-category');
-    if(categorySelect.value === '_new_' && categorySelect.options.length) categorySelect.selectedIndex = 0;
-    enhanceSelect(categorySelect);
+    blockEditorCategories = [];
+    renderBlockCategoryChips();
     openModal('modal-create-block');
 }
 function openEditBlock(id) {
     editingBlockId = id; const b = clubBlocks.find(x => x.id === id);
     document.getElementById('modal-block-title-text').textContent = "Modifier le Bloc";
-    document.getElementById('block-category').value = b.category; document.getElementById('block-title').value = b.title; setBlockEditorContent(b);
-    enhanceSelect(document.getElementById('block-category'));
+    document.getElementById('block-title').value = b.title; setBlockEditorContent(b);
+    blockEditorCategories = getBlockCategories(b);
+    renderBlockCategoryChips();
     openModal('modal-create-block');
 }
 async function deleteBlock(id) {
@@ -3062,9 +3459,19 @@ async function saveBlock() {
     const editor = getBlockEditor();
     const desc = editor.innerText.replace(/ /g, ' ').trim();
     const descHtml = desc ? sanitizeRichText(editor.innerHTML) : '';
-    const cat = document.getElementById('block-category').value;
-    if (!title || cat === '_new_') return alert("Veuillez remplir le titre et la catégorie.");
+    const categories = [...blockEditorCategories];
+    const cat = categories[0];
+    if (!title || !cat) return alert("Donnez un titre au bloc et choisissez au moins une catégorie.");
     if (descHtml.length > BLOCK_DESCRIPTION_HTML_MAX) return alert("Les consignes sont trop longues. Raccourcissez le texte ou retirez un peu de mise en forme.");
+    const timingInput = readTimingInputs();
+    if (timingInput.error) return alert("Chronométrage : " + timingInput.error);
+    const durationText = document.getElementById('block-duration').value;
+    const durationSeconds = parseMinutes(durationText);
+    if (!Number.isFinite(durationSeconds) || durationSeconds < 0) return alert(`Durée : « ${durationText} » n'est pas compris. Écrivez un nombre de minutes, par exemple 15.`);
+    if (!durationSeconds && !estimateTimingSeconds(timingInput.timing)) {
+        document.getElementById('block-duration').focus();
+        return alert("Indiquez la durée estimée de l'exercice (en minutes), ou remplissez le chronométrage précis avec un temps d'effort.");
+    }
 
     const saveButton = document.getElementById('save-block-button');
     if (saveButton) { saveButton.disabled = true; saveButton.textContent = 'Enregistrement…'; }
@@ -3073,9 +3480,12 @@ async function saveBlock() {
         let blockData = {
             title,
             category: cat,
+            categories,
             description: desc,
             descriptionHtml: descHtml,
             photoIds,
+            timing: timingInput.timing || null,
+            duration: Math.min(durationSeconds, 14400) || null,
             clubId: currentUser.clubId,
             userId: currentUser.id,
             authorId: currentUser.id
@@ -3098,19 +3508,19 @@ async function saveBlock() {
 }
 
 // BUILDER SÉANCE
-function openSessionBuilder() { editingSessionId = null; builderBlocks = []; currentSessionFilter = 'Toutes'; document.getElementById('modal-session-title-text').textContent = "Créer une Séance"; document.getElementById('session-name').value = ''; buildFilters(); updateBuilderBlocksList(); updateBuilderSeq(); openModal('modal-create-session'); }
+function openSessionBuilder() { editingSessionId = null; builderBlocks = []; builderRests = []; builderIntensity = 0; renderSessionIntensityScale(); currentSessionFilter = 'Toutes'; document.getElementById('modal-session-title-text').textContent = "Créer une Séance"; document.getElementById('session-name').value = ''; buildFilters(); updateBuilderBlocksList(); updateBuilderSeq(); openModal('modal-create-session'); }
 function buildFilters() {
-    renderFilterTags('builder-filters', getMyClubObj().categories, currentSessionFilter, setBuilderFilter);
+    renderFilterTags('builder-filters', getClubCategories(), currentSessionFilter, setBuilderFilter);
 }
 function setBuilderFilter(cat) { currentSessionFilter = cat; buildFilters(); updateBuilderBlocksList(); }
 function updateBuilderBlocksList() {
     const myBlocks = getMyBlocks();
-    const filtered = currentSessionFilter === 'Toutes' ? myBlocks : myBlocks.filter(b => b.category === currentSessionFilter);
+    const filtered = myBlocks.filter(b => blockHasCategory(b, currentSessionFilter));
     document.getElementById('builder-blocks-list').innerHTML = filtered.map(b => {
         const firstLines = String(b.description || '').split(/\r?\n/).slice(0, 2).join('\n');
         return `<div class="builder-block-card"${categoryColorStyle(b.category)}>
             <button type="button" class="builder-block-preview-button" onclick="openBlockPreview('${escapeHtml(b.id)}')">
-                <span class="builder-block-category">${escapeHtml(b.category)}</span>
+                <span class="builder-block-category">${escapeHtml(getBlockCategories(b).join(' · '))}${getBlockDuration(b) ? '' : ' · <em class="duration-missing-text">durée à compléter</em>'}</span>
                 <strong>${escapeHtml(b.title)}</strong>
                 <span class="builder-block-description-preview">${escapeHtml(firstLines) || 'Aucune consigne renseignée.'}</span>
             </button>
@@ -3145,13 +3555,23 @@ function addBlockToBuilder(blockId) {
         return;
     }
     builderBlocks.push(block.id);
+    builderRests.push(0);
     updateBuilderSeq();
+}
+// Repos enregistrés avec la séance : un par bloc, le dernier toujours à 0
+function getBuilderRests() {
+    return builderBlocks.map((_, index) => index < builderBlocks.length - 1 ? getRestSeconds(builderRests[index]) : 0);
+}
+function setBuilderRest(index, value) {
+    builderRests[index] = getRestSeconds(value);
 }
 function moveBuilderBlock(fromIndex, toIndex) {
     if(fromIndex < 0 || fromIndex >= builderBlocks.length || toIndex < 0 || toIndex > builderBlocks.length) return;
     const [blockId] = builderBlocks.splice(fromIndex, 1);
+    const [rest] = builderRests.splice(fromIndex, 1);
     const insertIndex = fromIndex < toIndex ? toIndex - 1 : toIndex;
     builderBlocks.splice(insertIndex, 0, blockId);
+    builderRests.splice(insertIndex, 0, rest || 0);
     updateBuilderSeq();
 }
 function updateBuilderSeq() {
@@ -3189,7 +3609,7 @@ function updateBuilderSeq() {
         const details = document.createElement('div');
         const category = document.createElement('div');
         category.className = 'card-category';
-        category.textContent = block ? block.category || '' : 'Bloc indisponible';
+        category.textContent = block ? getBlockCategories(block).join(' · ') : 'Bloc indisponible';
         const title = document.createElement('div');
         title.textContent = block ? block.title || '' : `Bloc introuvable (${blockId || 'sans identifiant'})`;
         details.append(category, title);
@@ -3218,11 +3638,42 @@ function updateBuilderSeq() {
         removeButton.setAttribute('aria-label', `Retirer ${block ? block.title : 'le bloc'} de la séance`);
         removeButton.addEventListener('click', () => {
             builderBlocks.splice(index, 1);
+            builderRests.splice(index, 1);
             updateBuilderSeq();
         });
         controls.append(upButton, downButton, removeButton);
+        // Chronométrage du bloc, en une ligne sous son titre
+        const timing = getBlockTiming(block);
+        const blockDuration = getBlockDuration(block);
+        if(timing || blockDuration) {
+            const timingLine = document.createElement('div');
+            timingLine.className = 'builder-timing-line';
+            timingLine.textContent = timing ? describeTiming(timing) : `≈ ${formatDuration(Math.max(60, Math.round(blockDuration / 60) * 60))}`;
+            details.appendChild(timingLine);
+        }
         item.append(details, controls);
         sequence.appendChild(item);
+        // Entre deux blocs : temps de repos (le chrono de l'athlète sera pré-rempli avec)
+        if(index < builderBlocks.length - 1) {
+            const restRow = document.createElement('label');
+            restRow.className = 'builder-rest';
+            const restLabel = document.createElement('span');
+            restLabel.textContent = 'Repos avant le bloc suivant';
+            const select = document.createElement('select');
+            select.className = 'builder-rest-select';
+            const current = getRestSeconds(builderRests[index]);
+            const choices = SESSION_REST_CHOICES.includes(current) ? SESSION_REST_CHOICES : [...SESSION_REST_CHOICES, current].sort((a, b) => a - b);
+            choices.forEach(seconds => {
+                const option = document.createElement('option');
+                option.value = String(seconds);
+                option.textContent = seconds ? formatDuration(seconds) : 'Aucun';
+                option.selected = seconds === current;
+                select.appendChild(option);
+            });
+            select.addEventListener('change', () => setBuilderRest(index, select.value));
+            restRow.append(restLabel, select);
+            sequence.appendChild(restRow);
+        }
     });
 }
 // --- Noms de séances uniques ---
@@ -3276,7 +3727,7 @@ async function saveSession() {
         saveButton.textContent = "Enregistrement…";
     }
     try {
-        const sessionData = { name, blocks: [...builderBlocks], clubId: currentUser.clubId };
+        const sessionData = { name, blocks: [...builderBlocks], blockRests: getBuilderRests(), intensity: builderIntensity || null, clubId: currentUser.clubId };
         if(editingSessionId) {
             const existingSession = clubSessions.find(session => session.id === editingSessionId);
             if(!canManageClubSession(existingSession)) {
@@ -3287,6 +3738,7 @@ async function saveSession() {
                 sessionData.blockSnapshots = await getClubSessionBlockSnapshots({
                     ...existingSession,
                     blocks: builderBlocks,
+                    blockRests: sessionData.blockRests,
                     blockSnapshots: null
                 });
             }
@@ -3331,16 +3783,17 @@ async function createAssignedSessionSnapshot(session) {
             const blockSnap = await db.collection('blocks').doc(blockId).get();
             if(blockSnap.exists) block = { id: blockSnap.id, ...blockSnap.data() };
         }
-        if(!block) return createUnavailableBlockSnapshot(blockId, index);
+        if(!block) return { ...createUnavailableBlockSnapshot(blockId, index), restAfter: getSessionRest(session, index) };
         return {
             id: block.id,
             category: block.category || '',
             title: block.title || '',
-            ...getBlockContentFields(block)
+            ...getBlockContentFields(block),
+            restAfter: getSessionRest(session, index)
         };
     }));
 
-    return {
+    const snapshot = {
         id: session.id,
         name: session.name || '',
         clubId: session.clubId || currentUser.clubId,
@@ -3348,6 +3801,8 @@ async function createAssignedSessionSnapshot(session) {
         isShared: Boolean(session.isShared),
         blocks
     };
+    if(getSessionIntensity(session)) snapshot.intensity = getSessionIntensity(session);
+    return snapshot;
 }
 
 function getAssignmentSession(assignment) {
@@ -3361,7 +3816,10 @@ function getAssignmentBlocks(assignment, session) {
         return assignment.sessionSnapshot.blocks;
     }
     return session && Array.isArray(session.blocks)
-        ? session.blocks.map(blockId => clubBlocks.find(block => block.id === blockId)).filter(Boolean)
+        ? session.blocks.map((blockId, index) => {
+            const block = clubBlocks.find(item => item.id === blockId);
+            return block ? { ...block, restAfter: getSessionRest(session, index) } : null;
+        }).filter(Boolean)
         : [];
 }
 
@@ -3375,7 +3833,8 @@ async function getClubSessionBlockSnapshots(session) {
                 id: blockReference.id || `block-${index}`,
                 category: blockReference.category || '',
                 title: blockReference.title || '',
-                ...getBlockContentFields(blockReference)
+                ...getBlockContentFields(blockReference),
+                restAfter: getRestSeconds(blockReference.restAfter) || getSessionRest(session, index)
             };
         }
 
@@ -3398,12 +3857,13 @@ async function getClubSessionBlockSnapshots(session) {
             const blockSnap = await db.collection('blocks').doc(blockId).get();
             if(blockSnap.exists) block = { id: blockSnap.id, ...blockSnap.data() };
         }
-        if(!block) return createUnavailableBlockSnapshot(blockId, index);
+        if(!block) return { ...createUnavailableBlockSnapshot(blockId, index), restAfter: getSessionRest(session, index) };
         return {
             id: block.id || blockId || `block-${index}`,
             category: block.category || '',
             title: block.title || '',
-            ...getBlockContentFields(block)
+            ...getBlockContentFields(block),
+            restAfter: getSessionRest(session, index)
         };
     }));
 }
@@ -3415,6 +3875,8 @@ async function duplicateSession(id) {
         id: 'sess_' + Date.now(),
         name: makeUniqueSessionName(s.name, 'Copie', false),
         blocks: [...(s.blocks || [])],
+        blockRests: [...(s.blockRests || [])],
+        intensity: getSessionIntensity(s) || null,
         clubId: currentUser.clubId,
         authorId: currentUser.id,
         isShared: false,
@@ -3466,6 +3928,9 @@ function openEditSession(id) {
     }
     document.getElementById('modal-session-title-text').textContent = "Modifier la Séance"; document.getElementById('session-name').value = s.name;
     builderBlocks = (s.blocks || []).map(block => typeof block === 'string' ? block : block && block.id).filter(Boolean); currentSessionFilter = 'Toutes';
+    builderRests = builderBlocks.map((_, index) => getSessionRest(s, index));
+    builderIntensity = getSessionIntensity(s);
+    renderSessionIntensityScale();
     buildFilters(); updateBuilderBlocksList(); updateBuilderSeq(); openModal('modal-create-session');
 }
 
@@ -3522,17 +3987,58 @@ function renderCoachSessionsMore(total, shown) {
         ? `<button type="button" class="btn-outline show-more-button" onclick="showAllCoachSessions()">${uiIcon('chevron-down')}Afficher ${remaining > 1 ? `les ${remaining} autres séances` : "l'autre séance"}</button>`
         : '';
 }
+// --- Onglet « Séances & blocs » : un seul sujet affiché à la fois ---
+let libraryView = 'sessions';
+function setLibraryView(view) {
+    libraryView = view === 'blocks' ? 'blocks' : 'sessions';
+    document.getElementById('library-sessions').hidden = libraryView !== 'sessions';
+    document.getElementById('library-blocks').hidden = libraryView !== 'blocks';
+    document.querySelectorAll('#library-switch button').forEach(button => {
+        const selected = button.dataset.lib === libraryView;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    });
+    document.getElementById('library-create-label').textContent = libraryView === 'blocks' ? 'Créer un bloc' : 'Créer une séance';
+}
+function createFromLibrary() {
+    if(libraryView === 'blocks') openCreateBlock();
+    else openSessionBuilder();
+}
+// Blocs d'une séance (bibliothèque locale), pour la durée et les catégories des cartes
+function getSessionLibraryBlocks(session) {
+    if(Array.isArray(session.blockSnapshots) && session.blockSnapshots.length) return session.blockSnapshots;
+    return (session.blocks || []).map(id => clubBlocks.find(block => block.id === id)).filter(Boolean);
+}
+function renderLibraryBlockCard(block) {
+    const timing = getBlockTiming(block);
+    const preview = String(block.description || '').split(/\r?\n/).filter(Boolean).slice(0, 2).join(' · ');
+    const photos = getValidPhotoIds(block.photoIds).length;
+    return `<article class="library-card block-card"${categoryColorStyle(block.category)}>
+        <div class="library-card-top">
+            <div class="library-tags">${(getBlockCategories(block).length ? getBlockCategories(block) : ['Exercice']).map(category => `<span class="card-category"${categoryColorStyle(category)}>${escapeHtml(category)}</span>`).join('')}</div>
+            <div class="library-card-icons">
+                <button class="btn-icon" title="Modifier" aria-label="Modifier ${escapeHtml(block.title || 'le bloc')}" onclick="openEditBlock('${escapeHtml(block.id)}')">${uiIcon('edit')}</button>
+                <button class="btn-icon library-danger" title="Supprimer" aria-label="Supprimer ${escapeHtml(block.title || 'le bloc')}" onclick="deleteBlock('${escapeHtml(block.id)}')">${uiIcon('trash')}</button>
+            </div>
+        </div>
+        <h3 class="card-title">${escapeHtml(block.title || 'Exercice')}</h3>
+        ${timing ? `<p class="library-timing">${uiIcon('clock')}${escapeHtml(describeTiming(timing))}</p>` : (getBlockDuration(block) ? `<p class="library-timing">${uiIcon('clock')}≈ ${escapeHtml(formatDuration(Math.max(60, Math.round(getBlockDuration(block) / 60) * 60)))}</p>` : `<button type="button" class="duration-missing" onclick="openEditBlock('${escapeHtml(block.id)}')">${uiIcon('clock')}Durée à compléter</button>`)}
+        ${preview ? `<p class="library-meta library-preview">${escapeHtml(preview)}</p>` : ''}
+        ${photos ? `<p class="library-meta">${photos} photo${photos > 1 ? 's' : ''}</p>` : ''}
+    </article>`;
+}
+
 function setSessionLibraryTab(tab) { currentSessionLibraryTab = tab; coachSessionsExpanded = false; document.getElementById('tab-btn-perso').classList.toggle('active', tab === 'personal'); document.getElementById('tab-btn-club').classList.toggle('active', tab === 'club'); document.getElementById('tab-btn-global').classList.toggle('active', tab === 'global'); renderCoachDashboard(); }
 
 function renderCoachDashboard() {
     renderNotifications();
-    const clubCats = getMyClubObj().categories;
+    const clubCats = getClubCategories();
     renderFilterTags('coach-dashboard-filters', clubCats, coachBlockFilter, setCoachBlockFilter);
     
     const myBlocks = getMyBlocks();
-    let fBlocks = coachBlockFilter === 'Toutes' ? myBlocks : myBlocks.filter(b => b.category === coachBlockFilter);
+    let fBlocks = myBlocks.filter(b => blockHasCategory(b, coachBlockFilter));
     if (coachBlockSearch) fBlocks = fBlocks.filter(b => (b.title || '').toLowerCase().includes(coachBlockSearch.toLowerCase()));
-    document.getElementById('coach-blocks-grid').innerHTML = fBlocks.map(b => `<div class="card block-card"${categoryColorStyle(b.category)}><div class="card-header"><span class="card-category">${escapeHtml(b.category)}</span><div style="display:flex;gap:0.25rem;"><button class="btn-icon" style="padding:0;" onclick="openEditBlock('${escapeHtml(b.id)}')">${uiIcon('edit')}</button><button class="btn-icon" style="padding:0; color:var(--danger);" onclick="deleteBlock('${escapeHtml(b.id)}')">${uiIcon('trash')}</button></div></div><div class="card-title">${escapeHtml(b.title)}</div><p style="font-size:0.95rem; color:var(--text-muted);">${escapeHtml(b.description)}</p></div>`).join('') || "<p style='color:var(--text-muted); grid-column:1/-1; padding:2rem; text-align:center;'>Aucun bloc personnel créé.</p>";
+    document.getElementById('coach-blocks-grid').innerHTML = fBlocks.map(renderLibraryBlockCard).join('') || "<p class='home-muted library-empty'>Aucun bloc pour le moment : touchez « Créer un bloc ».</p>";
     
     const sortSelect = document.getElementById('sort-sessions');
     if(sortSelect) {
@@ -3567,26 +4073,27 @@ function renderCoachDashboard() {
         }
 
         const pendingAssigns = clubAssignments.filter(a => a.sessionId === s.id && !a.isDone);
-        let assignedHtml = '';
-        if(pendingAssigns.length > 0) {
-            const pendingCounts = new Map();
-            pendingAssigns.forEach(a => pendingCounts.set(a.athleteId, (pendingCounts.get(a.athleteId) || 0) + 1));
-            const names = [...pendingCounts].map(([athleteId, count]) => { const u = clubMembers.find(x=>x.id===athleteId); return u ? escapeHtml(u.username) + (count > 1 ? ` (${count}×)` : '') : ''; }).filter(Boolean).join(', ');
-            assignedHtml = `<div class="session-card-assigned">En cours par : ${names}</div>`;
-        }
 
-        return `<div class="card">
-                    <div class="card-header" style="align-items:flex-start;">
-                        <div class="card-title" style="flex:1;">${escapeHtml(s.name)}</div>
-                        <div style="display:flex; gap:0.25rem;">${actions}</div>
+        // Carte façon maquette : nom, exercices et durée estimée, catégories, nombre en cours, Attribuer
+        const sessionBlocks = getSessionLibraryBlocks(s);
+        const count = (s.blocks || []).length;
+        const duration = estimateSessionSeconds(sessionBlocks, s.blockRests);
+        const categories = [...new Set(sessionBlocks.flatMap(block => getBlockCategories(block)))].slice(0, 5);
+        return `<article class="library-card library-session-card">
+                    <div class="library-card-top">
+                        <div class="library-card-heading">
+                            <h3 class="card-title">${escapeHtml(s.name)}</h3>
+                            <span class="library-meta">${count} exercice${count > 1 ? 's' : ''}${duration ? ' · ≈ ' + escapeHtml(formatDuration(Math.max(60, Math.round(duration / 60) * 60))) : ''}${getSessionIntensity(s) ? ' · intensité ' + getSessionIntensity(s) + '/10' : ''}</span>
+                        </div>
+                        ${pendingAssigns.length ? `<span class="home-badge">${pendingAssigns.length} en cours</span>` : ''}
                     </div>
-                    <p class="session-card-meta">${(s.blocks || []).length} exercices</p>
-                    ${assignedHtml}
+                    ${categories.length ? `<div class="library-tags">${categories.map(category => `<span class="card-category"${categoryColorStyle(category)}>${escapeHtml(category)}</span>`).join('')}</div>` : ''}
                     <div class="session-card-actions">
+                        <div class="library-card-icons">${actions}</div>
                         ${shareBtn}
                         <button class="btn-primary" onclick="startSessionAssignment('${escapeHtml(s.id)}')">Attribuer</button>
                     </div>
-                </div>`;
+                </article>`;
     }).join('');
 }
 
@@ -3610,6 +4117,8 @@ async function publishToClub(id) {
             id: 'sess_' + Date.now(),
             name: session.name,
             blocks: [...session.blocks],
+            blockRests: [...(session.blockRests || [])],
+            intensity: getSessionIntensity(session) || null,
             blockSnapshots,
             clubId: currentUser.clubId,
             authorId: currentUser.id,
@@ -3835,6 +4344,7 @@ function resetGroupEditor() {
     groupEditorAvatar = null;
     document.getElementById('new-group-name').value = '';
     document.getElementById('new-group-notify').checked = false;
+    document.getElementById('new-group-track').checked = false;
     document.getElementById('group-avatar-input').value = '';
     document.getElementById('group-member-search').value = '';
     document.getElementById('group-editing-banner').style.display = 'none';
@@ -3910,6 +4420,7 @@ function editGroup(id) {
     groupEditorAvatar = g.avatar || null;
     document.getElementById('new-group-name').value = g.name;
     document.getElementById('new-group-notify').checked = g.notify || false;
+    document.getElementById('new-group-track').checked = Boolean(g.track);
     document.getElementById('group-member-search').value = '';
     document.getElementById('group-editing-name').textContent = g.name;
     document.getElementById('group-editing-banner').style.display = 'flex';
@@ -3946,6 +4457,7 @@ async function deleteGroup(gId) {
 async function saveNewGroup() {
     const name = document.getElementById('new-group-name').value.trim();
     const notify = document.getElementById('new-group-notify').checked;
+    const track = document.getElementById('new-group-track').checked;
     if(!name) return alert("Saisissez un nom pour le groupe.");
     const ids = [...groupEditorSelectedIds];
     const groups = [...(currentUser.profile.groups || [])];
@@ -3958,9 +4470,9 @@ async function saveNewGroup() {
     }
 
     if(groupIndex !== -1) {
-        groups[groupIndex] = { ...groups[groupIndex], name, athletes: ids, notify, avatar: groupEditorAvatar, clubId: currentUser.clubId };
+        groups[groupIndex] = { ...groups[groupIndex], name, athletes: ids, notify, track, avatar: groupEditorAvatar, clubId: currentUser.clubId };
     } else {
-        groups.push({ id: 'grp_' + Date.now(), name, athletes: ids, notify, avatar: groupEditorAvatar, clubId: currentUser.clubId });
+        groups.push({ id: 'grp_' + Date.now(), name, athletes: ids, notify, track, avatar: groupEditorAvatar, clubId: currentUser.clubId });
     }
 
     const saveButton = document.getElementById('btn-save-group');
@@ -3986,7 +4498,7 @@ function renderManageGroupsList() {
             ${g.avatar
                 ? `<img class="existing-group-avatar" src="${escapeHtml(g.avatar)}" alt="">`
                 : '<span class="existing-group-avatar existing-group-avatar-placeholder" aria-hidden="true">' + uiIcon('users') + '</span>'}
-            <div class="existing-group-info"><strong>${escapeHtml(g.name)}</strong><span>${(g.athletes || []).length} membres${g.notify ? ' · ' + uiIcon('bell') + ' Alertes' : ''}</span></div>
+            <div class="existing-group-info"><strong>${escapeHtml(g.name)}</strong><span>${(g.athletes || []).length} membres${g.notify ? ' · ' + uiIcon('bell') + ' Alertes' : ''}${g.track ? ' · Suivi sur l\x27accueil' : ''}</span></div>
             <div class="existing-group-actions">
                 <button class="btn-icon" title="Modifier ${escapeHtml(g.name)}" aria-label="Modifier ${escapeHtml(g.name)}" onclick="editGroup('${escapeHtml(g.id)}')">${uiIcon('edit')}</button>
                 <button class="btn-icon" title="Supprimer ${escapeHtml(g.name)}" aria-label="Supprimer ${escapeHtml(g.name)}" onclick="deleteGroup('${escapeHtml(g.id)}')">${uiIcon('trash')}</button>
@@ -4023,6 +4535,26 @@ async function toggleGroupAlerts(groupId) {
     }
 }
 
+async function handleGroupHomeToggle(checkbox) {
+    const groups = [...(currentUser.profile.groups || [])];
+    const index = groups.findIndex(group => group.id === viewedGroupId);
+    if(index === -1) return;
+    const track = checkbox.checked;
+    checkbox.disabled = true;
+    groups[index] = { ...groups[index], track };
+    try {
+        await savePrivateProfile(currentUser.id, { 'profile.groups': groups });
+        currentUser.profile.groups = groups;
+        checkbox.closest('.group-view-notify').classList.toggle('active', track);
+    } catch(error) {
+        console.error("Erreur d'ajout du groupe à l'accueil :", error);
+        checkbox.checked = !track;
+        alert("Impossible de modifier l'affichage sur l'accueil : " + error.message);
+    } finally {
+        checkbox.disabled = false;
+    }
+}
+
 function handleGroupNotificationToggle(checkbox) {
     checkbox.closest('.group-view-notify').classList.toggle('active', checkbox.checked);
     toggleGroupAlerts(viewedGroupId);
@@ -4033,7 +4565,7 @@ function renderCoachAthletes() {
     document.getElementById('coach-groups-view').style.display = 'grid';
     document.getElementById('coach-athletes-view').style.display = 'none';
 
-    let html = `<div class="card interactive" style="align-items:center; text-align:center; background: var(--gradient-primary); color: white; border:none;" onclick="showAthletesGrid('all')">
+    let html = `<div class="card interactive" style="align-items:center; text-align:center; background: var(--action, #1F6FEB); color: white; border:none;" onclick="showAthletesGrid('all')">
                     <div style="width:76px;height:76px;border-radius:50%;overflow:hidden;margin-bottom:0.5rem;background:rgba(255,255,255,0.2);display:flex;align-items:center;justify-content:center;font-size:1.7rem;font-weight:800;">${getMyClubObj().avatar ? `<img src="${escapeHtml(getMyClubObj().avatar)}" alt="" style="width:100%;height:100%;object-fit:cover;">` : escapeHtml((getMyClubObj().name || 'C').charAt(0).toUpperCase())}</div>
                     <div class="card-title" style="color:white;">${escapeHtml(getMyClubObj().name || 'Mon club')}</div>
                     <div style="font-size:0.9rem; opacity:0.9;">${clubMembers.length} membres</div>
@@ -4084,6 +4616,14 @@ function showAthletesGrid(groupId) {
         notifyCheckbox.checked = Boolean(group && group.notify);
         notifyCheckbox.disabled = Boolean(group && groupAlertsUpdating.has(group.id));
     }
+    // « Ajouter à l'écran d'accueil » : le groupe apparaît dans « Suivi de mes groupes » sur l'accueil
+    const homeControl = document.getElementById('group-view-home-control');
+    const homeCheckbox = document.getElementById('group-view-home-checkbox');
+    if(homeControl && homeCheckbox) {
+        homeControl.style.display = group ? 'inline-flex' : 'none';
+        homeControl.classList.toggle('active', Boolean(group && group.track));
+        homeCheckbox.checked = Boolean(group && group.track);
+    }
 
     document.getElementById('coach-athletes-grid').innerHTML = targetAthletes.map(ath => {
         const pending = clubAssignments.filter(a => a.athleteId === ath.id && !a.isDone).length;
@@ -4125,8 +4665,8 @@ function openAthleteProfileCoach(athId) {
     document.getElementById('view-athlete-objectives').textContent = ath.profile.objectives || "Aucun objectif.";
     document.getElementById('view-athlete-comps').innerHTML = ath.profile.competitions.map(c => `<div class="comp-item"><b>${escapeHtml(c.type)}</b> - ${escapeHtml(c.place)}<br><span style="font-size:0.9rem; color:var(--text-muted);">${escapeHtml(c.feeling)}</span></div>`).join('') || "<p style='color:var(--text-muted);'>Aucune compétition.</p>";
 
-    renderRadarChart('chart-t1-coach', ath.profile.skillsT1, "Technique & Gestuelle", 'rgba(0, 85, 164, 0.5)');
-    renderRadarChart('chart-t2-coach', ath.profile.skillsT2, 'Physique & Mental', 'rgba(239, 68, 68, 0.5)');
+    renderRadarChart('chart-t1-coach', ath.profile.skillsT1, "Technique & Gestuelle", 'rgba(91, 155, 255, 0.5)');
+    renderRadarChart('chart-t2-coach', ath.profile.skillsT2, 'Physique & Mental', 'rgba(46, 230, 166, 0.5)');
     selectedUserIdForCalendar = ath.id; renderCalendar('coach-view-calendar-container');
     renderMemberCycles(ath.id);
     renderAthleteBell(ath.id);
@@ -4270,7 +4810,7 @@ async function viewSessionReadonly(assId) {
         let rpeHtml = '';
         if(b && b.category !== 'Débrief') {
             const blockRpeVal = (a.blockRpes && a.blockRpes[b.id]) ? a.blockRpes[b.id] : '-';
-            rpeHtml = `<div style="margin-top:0.75rem; font-size:0.9rem; color:var(--ffme-red); font-weight:700;">RPE Donné : ${blockRpeVal}</div>`;
+            rpeHtml = `<div class="block-effort-given">Effort ressenti : <strong>${blockRpeVal}${blockRpeVal === '-' ? '' : '/10'}</strong></div>`;
         }
         return b ? `<div class="session-view-block"${categoryColorStyle(b.category)}>
                     <div class="card-category" style="margin-bottom:0.5rem;">${escapeHtml(b.category)}</div>
@@ -4292,8 +4832,9 @@ async function viewSessionReadonly(assId) {
 // Couleur unie qui glisse du vert (effort faible) au rouge (effort maximal).
 function getRPEColor(val) {
     const v = Math.min(10, Math.max(1, parseInt(val, 10) || 1));
-    const hue = Math.round(120 * (10 - v) / 9); // 1 → 120 (vert), 10 → 0 (rouge)
-    return `hsl(${hue}, 72%, 42%)`;
+    // 1 → menthe, 5 → orange doux, 10 → rouge (lisibles sur fond sombre, texte foncé dessus)
+    const scale = ['#2EE6A6', '#4FE0A0', '#7AD98F', '#A6D27F', '#D2C46F', '#FFB25E', '#FF9A5A', '#FF8259', '#FF6F62', '#FF6B6B'];
+    return scale[v - 1];
 }
 
 function getRPEInfo(val) {
@@ -4307,17 +4848,25 @@ function getRPEInfo(val) {
     return { text: '10/10 · Maximal', color };
 }
 
-// Curseurs du bilan : Difficulté/Fatigue vert → rouge ; Plaisir inversé (10 = vert).
+// Bilan de la séance (plaisir, difficulté, fatigue) : échelle de 1 à 10 en cases, comme l'effort ressenti.
+// La valeur reste dans le champ caché (#session-plaisir…) lu à la validation.
 function updateReviewSlider(input, valueId) {
     if(!input) return;
-    const value = parseInt(input.value, 10) || 5;
-    const color = getRPEColor(input.dataset.scale === 'positive' ? 11 - value : value);
-    input.style.setProperty('--rpe-color', color);
+    const value = Math.min(10, Math.max(1, parseInt(input.value, 10) || 5));
+    input.value = value;
     const valueEl = document.getElementById(valueId);
-    if(valueEl) {
-        valueEl.textContent = value;
-        if(valueEl.parentElement) valueEl.parentElement.style.backgroundColor = color;
-    }
+    if(valueEl) valueEl.textContent = value;
+    const scale = document.querySelector(`.review-scale[data-for="${input.id}"]`);
+    if(!scale) return;
+    scale.innerHTML = Array.from({ length: 10 }, (_, index) => index + 1).map(item =>
+        `<button type="button" class="sv-effort-value${item === value ? ' is-selected' : ''}" aria-pressed="${item === value}" aria-label="${item} sur 10" onclick="setReviewValue('${input.id}', '${valueId}', ${item})">${item}</button>`
+    ).join('');
+}
+function setReviewValue(inputId, valueId, value) {
+    const input = document.getElementById(inputId);
+    if(!input) return;
+    input.value = value;
+    updateReviewSlider(input, valueId);
 }
 
 // Affiche/masque le chronomètre (placé dans l'en-tête collant de la séance). Sans argument : bascule.
@@ -4350,11 +4899,190 @@ function updateRPEBadgeUI(inputEl) {
     }
 }
 
+// === ACCUEIL ===
+// Athlète : sa prochaine séance, sa semaine, ses séances à faire et son historique.
+// Encadrant (initiateur et plus) : tableau de bord pour anticiper (cours à préparer, séances en cours, retours).
+const HOME_DAY_MS = 24 * 60 * 60 * 1000;
+const HOME_WEEK_DAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
+let homeShowAllHistory = false;
+
+function getHomeWeekStart() {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+    return date.getTime();
+}
+function formatHomeNumber(value) {
+    return Number.isFinite(value) ? value.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) : '–';
+}
+function formatHomeDay(iso) {
+    const today = schoolToday();
+    const tomorrow = schoolIsoDate(new Date(Date.now() + HOME_DAY_MS));
+    if(iso === today) return "Aujourd'hui";
+    if(iso === tomorrow) return 'Demain';
+    const label = formatSchoolDate(iso);
+    return label.charAt(0).toUpperCase() + label.slice(1);
+}
+function formatHomeAgo(timestamp) {
+    const minutes = Math.max(1, Math.round((Date.now() - (timestamp || 0)) / 60000));
+    if(minutes < 60) return `il y a ${minutes} min`;
+    const hours = Math.round(minutes / 60);
+    if(hours < 24) return `il y a ${hours} h`;
+    const days = Math.round(hours / 24);
+    return `il y a ${days} j`;
+}
+function getHomeGreeting() {
+    const name = String(currentUser.username || '').trim().split(/\s+/)[0];
+    const date = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+    return `<div class="home-greeting"><p>${escapeHtml(date.charAt(0).toUpperCase() + date.slice(1))}</p><h2>Bonjour${name ? ' ' + escapeHtml(name) : ''}</h2></div>`;
+}
+function renderHomeStat(value, label) {
+    return `<div class="home-stat"><strong>${escapeHtml(String(value))}</strong><span>${escapeHtml(label)}</span></div>`;
+}
+// Mini graphique : séances terminées chaque jour de la semaine en cours
+function renderHomeWeekBars(doneThisWeek, ariaLabel) {
+    const weekStart = getHomeWeekStart();
+    const todayIndex = (new Date().getDay() + 6) % 7;
+    const counts = HOME_WEEK_DAYS.map((_, index) => doneThisWeek.filter(a => {
+        const day = Math.floor(((a.doneAt || 0) - weekStart) / HOME_DAY_MS);
+        return day === index;
+    }).length);
+    const max = Math.max(1, ...counts);
+    return `<div class="home-week-bars" role="img" aria-label="${escapeHtml(ariaLabel)}">${counts.map((count, index) =>
+        `<div class="home-week-bar${index === todayIndex ? ' is-today' : ''}"><span style="height:${count ? Math.max(18, Math.round(count / max * 100)) : 6}%"${count ? '' : ' class="is-empty"'}></span><small>${HOME_WEEK_DAYS[index]}</small></div>`
+    ).join('')}</div>`;
+}
+// Semaine de l'athlète, du lundi au dimanche : jours où une séance est prévue (calendrier rempli par
+// le coach, cours de l'école) et jours où une séance a été faite (menthe, avec une coche).
+function renderHomeWeekPlan(doneAssignments) {
+    const weekStart = getHomeWeekStart();
+    const today = schoolToday();
+    const calendar = (currentUser.profile && currentUser.profile.calendar) || {};
+    const courseDates = new Set((typeof schoolStudentViews !== 'undefined' ? schoolStudentViews : []).flatMap(view => view.dates || []));
+    let doneCount = 0;
+    let plannedCount = 0;
+    const days = HOME_WEEK_DAYS.map((letter, index) => {
+        const date = new Date(weekStart);
+        date.setDate(date.getDate() + index);
+        const iso = schoolIsoDate(date);
+        const entry = calendar[iso];
+        const competition = entry && entry.status === 'competition';
+        const planned = Boolean(entry && (entry.status === 'training' || entry.active)) || courseDates.has(iso);
+        const dayStart = date.getTime();
+        const done = doneAssignments.some(a => (a.doneAt || 0) >= dayStart && (a.doneAt || 0) < dayStart + HOME_DAY_MS);
+        if(done) doneCount++;
+        if(planned || competition) plannedCount++;
+        const state = done ? 'done' : competition ? 'competition' : planned ? (iso < today ? 'missed' : 'planned') : 'free';
+        const label = { done: 'séance faite', competition: 'compétition', planned: 'séance prévue', missed: 'séance prévue non faite', free: 'pas de séance prévue' }[state];
+        return `<div class="week-day is-${state}${iso === today ? ' is-today' : ''}" title="${escapeHtml(formatSchoolDate(iso))} : ${label}">
+            <span class="week-day-letter">${letter}</span>
+            <span class="week-day-dot" aria-hidden="true">${state === 'done' ? uiIcon('check') : date.getDate()}</span>
+            <span class="sr-only">${escapeHtml(formatSchoolDate(iso))} : ${label}</span>
+        </div>`;
+    }).join('');
+    const summary = plannedCount
+        ? `${doneCount} faite${doneCount > 1 ? 's' : ''} · ${plannedCount} prévue${plannedCount > 1 ? 's' : ''}`
+        : `${doneCount} séance${doneCount > 1 ? 's' : ''} faite${doneCount > 1 ? 's' : ''}`;
+    return `<section class="home-section">
+            <div class="home-section-head"><h3>Ma semaine</h3><span>${summary}</span></div>
+            <div class="week-plan">${days}</div>
+            <p class="week-legend"><span class="week-legend-item is-planned">Séance prévue</span><span class="week-legend-item is-done">Séance faite</span></p>
+        </section>`;
+}
+
+function getAssignerName(assignment) {
+    const member = assignment && assignment.assignerId && clubMembers.find(user => user.id === assignment.assignerId);
+    return member ? member.username || '' : '';
+}
+
+// Un encadrant choisit son écran d'accueil : « Coach » (tableau de bord) ou « Grimpeur » (ses propres séances).
+// Le choix est mémorisé sur l'appareil, par compte.
+function getHomeViewStorageKey() {
+    return 'tt-home-view:' + (currentUser ? currentUser.id : '');
+}
+function getHomeView() {
+    if(!currentUser || !canCreateSessions()) return 'athlete';
+    try { return localStorage.getItem(getHomeViewStorageKey()) === 'athlete' ? 'athlete' : 'coach'; } catch(error) { return 'coach'; }
+}
+function isHomeCoachView() {
+    return getHomeView() === 'coach';
+}
+function setHomeView(view) {
+    try { localStorage.setItem(getHomeViewStorageKey(), view === 'athlete' ? 'athlete' : 'coach'); } catch(error) { /* stockage indisponible */ }
+    renderAthleteSessions();
+}
+
 function renderAthleteSessions() {
+    const canCoach = canCreateSessions();
+    const coachView = isHomeCoachView();
+    const viewSwitch = document.getElementById('home-view-switch');
+    viewSwitch.hidden = !canCoach;
+    viewSwitch.querySelectorAll('button').forEach(button => {
+        const selected = button.dataset.view === (coachView ? 'coach' : 'athlete');
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    });
+    document.getElementById('home-coach').hidden = !coachView;
+    document.getElementById('home-athlete').hidden = coachView;
+    if(coachView) {
+        renderHomeCoach();
+        return;
+    }
+    renderHomeAthlete();
+}
+
+function renderHomeAthlete() {
     const myAss = clubAssignments.filter(a => a.athleteId === currentUser.id);
-    const todo = myAss.filter(a => !a.isDone); 
+    const todo = myAss.filter(a => !a.isDone).sort((a, b) => (a.assignedAt || 0) - (b.assignedAt || 0));
     const done = myAss.filter(a => a.isDone).sort((a,b)=>(b.doneAt||0)-(a.doneAt||0));
-    
+    const next = todo.find(a => getAssignmentSession(a));
+
+    // Prochaine séance : la plus ancienne séance à faire
+    let hero;
+    if(next) {
+        const session = getAssignmentSession(next);
+        const nextBlocks = getAssignmentBlocks(next, session);
+        const blockCount = nextBlocks.length;
+        const assigner = getAssignerName(next);
+        const duration = estimateSessionSeconds(nextBlocks);
+        const intensity = getSessionIntensity(session);
+        hero = `<section class="home-hero">
+            <div class="home-hero-top"><span class="home-eyebrow">Prochaine séance</span><span class="home-badge">À faire</span></div>
+            <h3>${escapeHtml(session.name || 'Séance')}</h3>
+            <div class="home-stats">
+                ${duration ? renderHomeStat(formatDuration(Math.max(60, Math.round(duration / 60) * 60)), 'durée estimée') : ''}
+                ${intensity ? renderHomeStat(intensity + '/10', 'intensité') : ''}
+                ${renderHomeStat(blockCount, blockCount > 1 ? 'exercices' : 'exercice')}
+            </div>
+            ${assigner ? `<p class="home-muted">Proposée par ${escapeHtml(assigner)}</p>` : ''}
+            <button type="button" class="btn-primary home-hero-button" onclick="openSessionAthlete('${escapeHtml(next.id)}')">Commencer la séance</button>
+        </section>`;
+    } else {
+        hero = `<section class="home-hero home-hero-empty">
+            <span class="home-eyebrow">Prochaine séance</span>
+            <h3>Rien à faire pour le moment</h3>
+            <p class="home-muted">Vos coachs ne vous ont pas encore attribué de nouvelle séance.</p>
+        </section>`;
+    }
+
+    // Prochain cours de l'école d'escalade (élève inscrit)
+    const today = schoolToday();
+    const nextCourse = (typeof schoolStudentViews !== 'undefined' ? schoolStudentViews : [])
+        .map(view => ({ view, date: (view.dates || []).find(date => date >= today) }))
+        .filter(item => item.date)
+        .sort((a, b) => a.date.localeCompare(b.date))[0];
+    const courseCard = nextCourse ? `<section class="home-row-card">
+            <span class="home-dot" style="--dot:${getCourseColor(nextCourse.view)};"></span>
+            <div class="home-row-main"><strong>${escapeHtml(nextCourse.view.courseName || 'Cours')}</strong><span>Prochain cours · ${escapeHtml(formatHomeDay(nextCourse.date))}${nextCourse.view.startTime ? ' · ' + escapeHtml(nextCourse.view.startTime) : ''}</span></div>
+        </section>` : '';
+
+    const week = renderHomeWeekPlan(done);
+
+    document.getElementById('home-athlete-summary').innerHTML = getHomeGreeting() + hero + courseCard + week;
+    renderAthleteSessionLists(todo.filter(a => a !== next), done);
+}
+
+function renderAthleteSessionLists(todo, done) {
     const renderCard = (a) => {
         const s = getAssignmentSession(a); if(!s) return '';
         const blockCount = getAssignmentBlocks(a, s).length;
@@ -4367,8 +5095,131 @@ function renderAthleteSessions() {
         return `<div class="card interactive" onclick="openSessionAthlete('${escapeHtml(a.id)}')"><div class="card-header" style="align-items:center;"><span class="card-category">Entraînement</span><div style="display:flex; align-items:center; gap:0.5rem; margin-left:auto;">${a.isDone ? '<span class="status-badge status-done">' + uiIcon('check') + ' Fait</span>' : ''}<button class="btn-icon" style="color:var(--danger); padding:2px;" title="${deleteTitle}" onclick="event.stopPropagation(); deleteAssignment('${escapeHtml(a.id)}')">${uiIcon('trash')}</button></div></div><div class="card-title">${escapeHtml(s.name)}</div><p style="font-size:0.95rem; color:var(--text-muted); margin:0;">${blockCount} exercices ${assignerStr}</p></div>`;
     };
     
-    document.getElementById('classic-sessions-grid').innerHTML = todo.map(renderCard).join('') || "<p style='color:var(--text-muted); grid-column:1/-1; text-align:center; padding:3rem;'>Aucune séance en attente.</p>";
-    document.getElementById('done-sessions-grid').innerHTML = done.map(renderCard).join('') || "<p style='color:var(--text-muted);'>Aucune séance réalisée.</p>";
+    const todoGrid = document.getElementById('classic-sessions-grid');
+    todoGrid.innerHTML = todo.map(renderCard).join('');
+    // Titre « à réaliser » masqué quand la prochaine séance (en haut) est la seule
+    todoGrid.previousElementSibling.hidden = todo.length === 0;
+    todoGrid.hidden = todo.length === 0;
+    const visibleDone = homeShowAllHistory ? done : done.slice(0, 4);
+    document.getElementById('done-sessions-grid').innerHTML = (visibleDone.map(renderCard).join('') || "<p class='home-muted'>Aucune séance réalisée pour le moment.</p>") +
+        (done.length > 4 ? `<button type="button" class="btn-text home-more" onclick="homeShowAllHistory = !homeShowAllHistory; renderAthleteSessions();">${homeShowAllHistory ? "Réduire l'historique" : `Voir tout l'historique (${done.length})`}</button>` : '');
+}
+
+// Tableau de bord du coach : une question par bloc, des phrases simples, une seule action par ligne.
+function renderHomeCoach() {
+    const container = document.getElementById('home-coach');
+    const me = currentUser.id;
+    const coach = hasCoachRights();
+    const today = schoolToday();
+    const parts = [getHomeGreeting()];
+
+    // 1. À traiter : ce qui attend une réponse du coach (demandes de rôle)
+    const roleRequests = isClubManager() ? clubRoleRequests.filter(request => request.status === 'pending') : [];
+    if(roleRequests.length) {
+        parts.push(`<section class="home-section">
+            <div class="home-section-head"><h3>À traiter</h3></div>
+            <button type="button" class="home-row-card home-row-link" onclick="openNotificationCenter('activity')">
+                <span class="home-row-main"><strong>${roleRequests.length} demande${roleRequests.length > 1 ? 's' : ''} de rôle en attente</strong><span>Un membre souhaite devenir encadrant : acceptez ou refusez.</span></span>
+                <span class="home-row-chevron" aria-hidden="true">›</span>
+            </button>
+        </section>`);
+    }
+
+    // 2. Mes prochains cours : la séance de chaque cours des 14 prochains jours est-elle prévue ?
+    const courses = typeof getMyCourses === 'function' && isSchoolEnabled() ? getMyCourses() : [];
+    const horizon = schoolIsoDate(new Date(Date.now() + 13 * HOME_DAY_MS));
+    const upcoming = courses.flatMap(course => (course.dates || [])
+        .filter(date => date >= today && date <= horizon)
+        .map(date => ({ course, date, entry: course.sessionByDate && course.sessionByDate[date] })))
+        .sort((a, b) => a.date.localeCompare(b.date) || String(a.course.startTime || '').localeCompare(String(b.course.startTime || '')));
+    if(upcoming.length) {
+        const missing = upcoming.filter(item => !item.entry).length;
+        parts.push(`<section class="home-section">
+            <div class="home-section-head"><h3>Mes prochains cours</h3>${missing ? `<span class="home-badge">${missing} à préparer</span>` : '<span>Tout est prêt</span>'}</div>
+            <p class="home-hint">Choisissez à l'avance la séance de chaque cours.</p>
+            <div class="home-list">${upcoming.slice(0, 4).map(({ course, date, entry }) => {
+                const courseId = escapeHtml(course.id);
+                const action = entry
+                    ? `<button type="button" class="btn-outline home-row-button" onclick="viewCourseSession('${courseId}', '${escapeHtml(date)}')">Voir</button>`
+                    : (canRunCourse(course) ? `<button type="button" class="btn-primary home-row-button" onclick="openCourseSessionPicker('${courseId}', '${escapeHtml(date)}')">Choisir</button>` : '');
+                return `<div class="home-row-card${entry ? '' : ' is-missing'}">
+                    <span class="home-dot" style="--dot:${getCourseColor(course)};"></span>
+                    <div class="home-row-main">
+                        <strong>${escapeHtml(course.name || 'Cours')}</strong>
+                        <span class="home-row-when">${escapeHtml(formatHomeDay(date))}${course.startTime ? ' · ' + escapeHtml(course.startTime) : ''}</span>
+                        <span class="home-row-status">${entry ? 'Séance : ' + escapeHtml(entry.name || 'prévue') : 'Pas encore de séance'}</span>
+                    </div>
+                    ${action}
+                </div>`;
+            }).join('')}</div>
+            ${upcoming.length > 4 ? `<button type="button" class="btn-text home-more" onclick="switchTab('school')">Voir tous mes cours (${upcoming.length})</button>` : ''}
+        </section>`);
+    }
+
+    if(coach) {
+        // 3. Suivi de mes groupes : pour chaque membre, séances en attente / jours d'entraînement à venir
+        //    (même calcul que dans la vue du groupe). Les membres à qui il manque des séances passent en premier.
+        const groups = (currentUser.profile.groups || []).filter(group => !group.clubId || group.clubId === currentUser.clubId);
+        const tracked = groups.filter(group => group.track);
+        if(tracked.length) {
+            parts.push(`<section class="home-section">
+                <div class="home-section-head"><h3>Suivi de mes groupes</h3></div>
+                <p class="home-hint">Séances en attente / jours d'entraînement prévus. En menthe : il manque des séances à planifier.</p>
+                ${tracked.map(group => {
+                    const members = (group.athletes || []).map(id => clubMembers.find(member => member.id === id)).filter(Boolean)
+                        .map(member => {
+                            const pending = clubAssignments.filter(a => a.athleteId === member.id && !a.isDone).length;
+                            const planned = countUpcomingTrainingDays(member);
+                            return { member, pending, planned, missing: Math.max(0, planned - pending) };
+                        })
+                        .sort((a, b) => b.missing - a.missing || String(a.member.username || '').localeCompare(String(b.member.username || ''), 'fr'));
+                    const toPlan = members.reduce((sum, item) => sum + item.missing, 0);
+                    return `<div class="home-group">
+                        <div class="home-group-head">
+                            <strong>${escapeHtml(group.name || 'Groupe')}</strong>
+                            ${toPlan ? `<span class="home-badge">${toPlan} à planifier</span>` : '<span class="home-group-ok">À jour</span>'}
+                        </div>
+                        <div class="home-member-list">${members.map(({ member, pending, planned, missing }) => {
+                            const name = member.username || 'Membre';
+                            const avatar = member.avatar
+                                ? `<img src="${escapeHtml(member.avatar)}" alt="" class="home-avatar">`
+                                : `<span class="home-avatar" aria-hidden="true">${escapeHtml(name.slice(0, 2).toUpperCase())}</span>`;
+                            return `<button type="button" class="home-member${missing ? ' is-short' : ''}" onclick="openAthleteProfileCoach('${escapeHtml(member.id)}')" aria-label="${escapeHtml(name)} : ${pending} séance${pending > 1 ? 's' : ''} en attente pour ${planned} jour${planned > 1 ? 's' : ''} d'entraînement">
+                                ${avatar}
+                                <span class="home-member-name">${escapeHtml(name)}</span>
+                                <span class="home-member-count">${pending}/${planned}</span>
+                            </button>`;
+                        }).join('') || '<p class="home-muted">Aucun membre dans ce groupe.</p>'}</div>
+                    </div>`;
+                }).join('')}
+            </section>`);
+        } else if(groups.length) {
+            parts.push(`<section class="home-section">
+                <div class="home-section-head"><h3>Suivi de mes groupes</h3></div>
+                <div class="home-row-card"><span class="home-row-main"><strong>Suivez vos groupes d'ici</strong><span>Dans « Membres du club › Gérer mes groupes », cochez « Afficher le suivi sur l'accueil ».</span></span></div>
+            </section>`);
+        }
+    }
+
+    // 5. Rappel discret : le coach a lui-même des séances à faire (vue « Grimpeur »)
+    const myTodo = clubAssignments.filter(a => a.athleteId === me && !a.isDone && getAssignmentSession(a)).length;
+    if(myTodo) {
+        parts.push(`<button type="button" class="home-row-card home-row-link" onclick="setHomeView('athlete')">
+            <span class="home-row-main"><strong>Vous avez ${myTodo} séance${myTodo > 1 ? 's' : ''} à faire</strong><span>Passez en vue « Grimpeur » pour les voir.</span></span>
+            <span class="home-row-chevron" aria-hidden="true">›</span>
+        </button>`);
+    }
+
+    if(parts.length === 1) {
+        parts.push(`<section class="home-hero home-hero-empty"><h3>Rien d'urgent</h3><p class="home-muted">Vos prochains cours et le suivi de vos groupes apparaîtront ici.</p></section>`);
+    }
+    container.innerHTML = parts.join('');
+}
+
+// Depuis l'accueil : ouvre le groupe dans l'onglet « Membres du club »
+function openTrackedGroup(groupId) {
+    switchTab('coach-athletes');
+    showAthletesGrid(groupId);
 }
 
 function updateAthleteClubMemberSearch(value) {
@@ -4527,43 +5378,119 @@ function openSessionAthlete(assId) {
     resetTimer();
     setChronoAvailable(true);
 
-    document.getElementById('view-session-content-athlete').innerHTML = sessionBlocks.map((b, i) => {
-        if (!b) return '';
-
-        let rpeHtml = '';
-        if (b.category !== 'Débrief') {
-            const blockRpeVal = (a.blockRpes && a.blockRpes[b.id]) ? a.blockRpes[b.id] : 5;
-            const rpeInfo = getRPEInfo(blockRpeVal);
-
-            rpeHtml = `
-            <div class="rpe-container">
-                <div class="rpe-header">
-                    <span class="rpe-title">Ressenti d'effort</span>
-                    <span class="rpe-badge" style="background-color: ${rpeInfo.color};">${rpeInfo.text}</span>
-                </div>
-                <input type="range" class="block-rpe-slider rpe-slider-custom" data-blockid="${escapeHtml(b.id)}" min="1" max="10" value="${blockRpeVal}" style="--rpe-color: ${rpeInfo.color};" oninput="updateRPEBadgeUI(this)">
-                <div class="rpe-scale-labels">
-                    <span>1 - Repos</span>
-                    <span>5 - Moyen</span>
-                    <span>10 - Max</span>
-                </div>
-            </div>`;
-        }
-
-        return `
-        <div class="athlete-block-card"${categoryColorStyle(b.category)}>
-            <div class="card-category" style="margin-bottom:0.5rem;">${escapeHtml(b.category)}</div>
-            <div style="font-weight:800; font-size:1.15rem; margin-bottom:0.5rem; color:var(--ffme-blue-dark);">${i+1}. ${escapeHtml(b.title)}</div>
-            <div style="white-space:pre-wrap; font-size:0.95rem; color:var(--text-dark); line-height:1.5;">${renderBlockContent(b)}</div>
-            ${rpeHtml}
-        </div>`;
-    }).join('');
+    currentSessionBlocks = sessionBlocks.filter(Boolean);
+    sessionStepsDone = new Set(a.isDone ? currentSessionBlocks.map((_, index) => index) : []);
+    sessionStepOpen = a.isDone ? -1 : 0;
+    renderSessionSteps(a);
     
     const btn = document.getElementById('btn-validate-session');
     if (btn) {
         btn.textContent = a.isDone ? "Mettre à jour mon retour" : "Marquer la séance comme terminée";
     }
     openModal('modal-view-session');
+}
+
+// --- Séance de l'athlète, exercice par exercice (maquette « Détail d'une séance ») ---
+// Un seul exercice ouvert à la fois ; « Exercice suivant » le marque fait et ouvre le suivant.
+// L'effort (1 à 10) de chaque exercice est gardé dans un champ caché .block-rpe-slider (lu à la validation).
+let sessionStepsDone = new Set();
+let sessionStepOpen = 0;
+let sessionStepEfforts = {};
+
+function renderSessionSteps(assignment) {
+    const container = document.getElementById('view-session-content-athlete');
+    const blocks = currentSessionBlocks;
+    if(assignment) {
+        sessionStepEfforts = {};
+        blocks.forEach(block => {
+            sessionStepEfforts[block.id] = (assignment.blockRpes && assignment.blockRpes[block.id]) || 5;
+        });
+    }
+    if(!blocks.length) {
+        container.innerHTML = '<p class="home-muted">Cette séance ne contient aucun exercice.</p>';
+        return;
+    }
+    const total = blocks.length;
+    const position = sessionStepOpen >= 0 ? sessionStepOpen + 1 : Math.min(sessionStepsDone.size, total);
+    const progress = blocks.map((_, index) => {
+        const state = sessionStepsDone.has(index) ? 'done' : index === sessionStepOpen ? 'current' : 'todo';
+        return `<span class="sv-segment is-${state}"></span>`;
+    }).join('');
+
+    const items = blocks.map((block, index) => {
+        const done = sessionStepsDone.has(index);
+        const open = index === sessionStepOpen;
+        const timing = getBlockTiming(block);
+        const isLast = index === total - 1;
+        let body = '';
+        if(open) {
+            let chronoButton = '';
+            if(timing && timing.work) {
+                chronoButton = `<button type="button" class="btn-outline sv-chrono-button" onclick="prefillBlockChrono(${index})">${uiIcon('clock')}Préparer le chrono</button>`;
+            } else if(timing && timing.setRest) {
+                chronoButton = `<button type="button" class="btn-outline sv-chrono-button" onclick="startRestCountdown(${timing.setRest}, 'Repos entre séries')">${uiIcon('clock')}Lancer le repos entre séries (${escapeHtml(formatDuration(timing.setRest))})</button>`;
+            }
+            const effort = sessionStepEfforts[block.id] || 5;
+            const effortPicker = block.category !== 'Débrief' ? `
+                <div class="sv-effort">
+                    <span class="sv-effort-title" id="sv-effort-label-${index}">Effort ressenti</span>
+                    <div class="sv-effort-scale" role="group" aria-labelledby="sv-effort-label-${index}">
+                        ${Array.from({ length: 10 }, (_, value) => value + 1).map(value =>
+                            `<button type="button" class="sv-effort-value${value === effort ? ' is-selected' : ''}" aria-pressed="${value === effort}" aria-label="Effort ${value} sur 10" onclick="setSessionEffort(${index}, ${value})">${value}</button>`
+                        ).join('')}
+                    </div>
+                    <div class="sv-effort-legend"><span>1 · très facile</span><span>10 · maximal</span></div>
+                </div>` : '';
+            body = `<div class="sv-step-body">
+                ${renderTimingStats(timing)}
+                <div class="sv-instructions">${renderBlockContent(block, { withTiming: false })}</div>
+                ${chronoButton}
+                ${effortPicker}
+                <button type="button" class="btn-primary sv-next" onclick="nextSessionStep(${index})">${isLast ? 'Terminer : faire le bilan' : 'Exercice suivant'}</button>
+            </div>`;
+        }
+        const rest = !isLast ? getRestSeconds(block.restAfter) : 0;
+        const restRow = rest ? `<div class="sv-rest">
+                <span>${uiIcon('clock')}Repos ${escapeHtml(formatDuration(rest))} avant l'exercice suivant</span>
+                <button type="button" class="btn-text" onclick="startRestCountdown(${rest}, 'Repos avant l\\u2019exercice suivant')">Lancer</button>
+            </div>` : '';
+        return `<article class="sv-step${open ? ' is-open' : ''}${done ? ' is-done' : ''}"${categoryColorStyle(block.category)}>
+                <button type="button" class="sv-step-head" aria-expanded="${open}" onclick="openSessionStep(${index})">
+                    <span class="sv-step-number" aria-hidden="true">${done ? uiIcon('check') : index + 1}</span>
+                    <span class="sv-step-title"><strong>${escapeHtml(block.title || 'Exercice')}</strong>${!open && timing ? `<small>${escapeHtml(describeTiming(timing))}</small>` : ''}</span>
+                    <span class="sv-step-cats">${getBlockCategories(block).map(category => `<span class="card-category"${categoryColorStyle(category)}>${escapeHtml(category)}</span>`).join('')}</span>
+                </button>
+                ${body}
+                ${block.category !== 'Débrief' ? `<input type="hidden" class="block-rpe-slider" data-blockid="${escapeHtml(block.id)}" value="${sessionStepEfforts[block.id] || 5}">` : ''}
+            </article>${restRow}`;
+    }).join('');
+
+    container.innerHTML = `<div class="sv-progress">
+            <div class="sv-progress-label"><span>${sessionStepsDone.size === total ? 'Tous les exercices sont faits' : `Exercice ${position} sur ${total}`}</span></div>
+            <div class="sv-segments" role="img" aria-label="${sessionStepsDone.size} exercice(s) fait(s) sur ${total}">${progress}</div>
+        </div>${items}`;
+}
+
+function openSessionStep(index) {
+    sessionStepOpen = sessionStepOpen === index ? -1 : index;
+    renderSessionSteps();
+}
+function setSessionEffort(index, value) {
+    const block = currentSessionBlocks[index];
+    if(!block) return;
+    sessionStepEfforts[block.id] = value;
+    renderSessionSteps();
+}
+function nextSessionStep(index) {
+    sessionStepsDone.add(index);
+    const next = currentSessionBlocks.findIndex((_, item) => item > index && !sessionStepsDone.has(item));
+    sessionStepOpen = next;
+    renderSessionSteps();
+    // Dernier exercice : on descend au bilan ; sinon on garde l'exercice suivant en vue
+    const target = next === -1
+        ? document.getElementById('session-review')
+        : document.querySelector('#view-session-content-athlete .sv-step.is-open');
+    if(target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 // Fonction de validation (Maintenant sécurisée et liée au bouton)
@@ -5038,8 +5965,8 @@ function renderAthleteProfile() {
         </div>
     `).join('') : "<p style='color:var(--text-muted);'>Aucune compétition enregistrée.</p>";
 
-    renderRadarChart('chart-t1-athlete', currentUser.profile.skillsT1, "Technique & Gestuelle", 'rgba(0, 85, 164, 0.5)');
-    renderRadarChart('chart-t2-athlete', currentUser.profile.skillsT2, 'Physique & Mental', 'rgba(239, 68, 68, 0.5)');
+    renderRadarChart('chart-t1-athlete', currentUser.profile.skillsT1, "Technique & Gestuelle", 'rgba(91, 155, 255, 0.5)');
+    renderRadarChart('chart-t2-athlete', currentUser.profile.skillsT2, 'Physique & Mental', 'rgba(46, 230, 166, 0.5)');
     selectedUserIdForCalendar = currentUser.id; renderCalendar('athlete-calendar-container');
 }
 
@@ -5312,7 +6239,7 @@ function renderRadarChart(canvasId, dataObj, label, color) {
                 borderColor: color.replace('0.5', '1'), 
                 borderWidth: 2,
                 pointBackgroundColor: color.replace('0.5', '1'),
-                pointBorderColor: '#FFFFFF',
+                pointBorderColor: '#071526',
                 pointRadius: 3
             }] 
         }, 
@@ -5322,19 +6249,19 @@ function renderRadarChart(canvasId, dataObj, label, color) {
                     min: 0, 
                     max: 10, 
                     ticks: { display: false, stepSize: 2 },
-                    grid: { color: 'rgba(203, 213, 225, 0.6)' },
-                    angleLines: { color: 'rgba(203, 213, 225, 0.6)' },
+                    grid: { color: 'rgba(159, 178, 204, 0.25)' },
+                    angleLines: { color: 'rgba(159, 178, 204, 0.25)' },
                     pointLabels: {
-                        font: { size: 11, weight: '600', family: "'Inter', sans-serif" },
-                        color: '#475569'
+                        font: { size: 11, weight: '600', family: "'Nunito Sans', sans-serif" },
+                        color: '#9FB2CC'
                     }
                 } 
             }, 
             plugins: {
                 legend: {
                     labels: {
-                        font: { size: 12, weight: '700', family: "'Inter', sans-serif" },
-                        color: '#0F172A'
+                        font: { size: 12, weight: '700', family: "'Nunito Sans', sans-serif" },
+                        color: '#F2F6FC'
                     }
                 }
             },
@@ -5536,9 +6463,11 @@ async function saveCalendarNote() {
 // Déroulé : mise en place (5 s, fond orange) → travail → repos → travail … (pas de repos après la dernière série).
 // Bips : courts à 3, 2, 1 s de la fin d'un temps de travail (et de la mise en place), long à chaque transition.
 const TIMER_PREP_SECONDS = 5;
-const TIMER_PHASE_LABELS = { prep: 'Mise en place', work: 'Travail', rest: 'Repos' };
-let timerInterval = null; let timeRemaining = 0; let timerPhase = 'prep'; let currentRound = 1;
-let timerConfig = { work: 10, rest: 20, rounds: 5 };
+const TIMER_PHASE_LABELS = { prep: 'Mise en place', work: 'Effort', rest: 'Repos', setRest: 'Repos entre séries', break: 'Repos' };
+// Chrono : séries de répétitions (effort / repos), repos entre séries, ou repos seul (mode « break »).
+// currentRound = répétition en cours dans la série, currentSet = série en cours.
+let timerInterval = null; let timeRemaining = 0; let timerPhase = 'prep'; let currentRound = 1; let currentSet = 1;
+let timerConfig = { mode: 'interval', work: 10, rest: 20, reps: 5, sets: 1, setRest: 0 };
 let timerAudioCtx = null; let timerWakeLock = null; let timerNativeFullscreen = false;
 
 function timerEl() { return document.getElementById('chrono-container'); }
@@ -5597,21 +6526,35 @@ function updateTimerDisplay() {
     const s = (timeRemaining%60).toString().padStart(2,'0');
     document.getElementById('timer-display').textContent = `${m}:${s}`;
     const timer = timerEl();
-    if(timer) timer.dataset.phase = timerPhase;
+    // Les repos (entre répétitions, entre séries, entre blocs) partagent la couleur « repos »
+    if(timer) timer.dataset.phase = timerPhase === 'setRest' || timerPhase === 'break' ? 'rest' : timerPhase;
     const phaseLabel = document.getElementById('timer-phase');
-    if(phaseLabel) phaseLabel.textContent = TIMER_PHASE_LABELS[timerPhase];
+    if(phaseLabel) phaseLabel.textContent = timerPhase === 'break' ? (timerConfig.label || TIMER_PHASE_LABELS.break) : TIMER_PHASE_LABELS[timerPhase];
     const roundLabel = document.getElementById('timer-round');
-    if(roundLabel) roundLabel.textContent = `Série ${Math.min(currentRound, timerConfig.rounds)}/${timerConfig.rounds}`;
+    if(roundLabel) {
+        const parts = [];
+        if(timerConfig.mode !== 'break') {
+            if(timerConfig.reps > 1) parts.push(`Répétition ${Math.min(currentRound, timerConfig.reps)}/${timerConfig.reps}`);
+            if(timerConfig.sets > 1) parts.push(`Série ${Math.min(currentSet, timerConfig.sets)}/${timerConfig.sets}`);
+        }
+        roundLabel.textContent = parts.join(' · ');
+    }
 }
 
 // --- Déroulé ---
 function advanceTimerPhase() {
+    if(timerPhase === 'break') { finishTimer(); return false; }
     if(timerPhase === 'prep') { timerPhase = 'work'; timeRemaining = timerConfig.work; }
     else if(timerPhase === 'work') {
-        if(currentRound >= timerConfig.rounds) { finishTimer(); return false; }
-        if(timerConfig.rest > 0) { timerPhase = 'rest'; timeRemaining = timerConfig.rest; }
-        else { currentRound++; timeRemaining = timerConfig.work; }
-    } else { timerPhase = 'work'; currentRound++; timeRemaining = timerConfig.work; }
+        if(currentRound < timerConfig.reps) {
+            if(timerConfig.rest > 0) { timerPhase = 'rest'; timeRemaining = timerConfig.rest; }
+            else { currentRound++; timeRemaining = timerConfig.work; }
+        } else if(currentSet < timerConfig.sets) {
+            if(timerConfig.setRest > 0) { timerPhase = 'setRest'; timeRemaining = timerConfig.setRest; }
+            else { currentSet++; currentRound = 1; timeRemaining = timerConfig.work; }
+        } else { finishTimer(); return false; }
+    } else if(timerPhase === 'rest') { timerPhase = 'work'; currentRound++; timeRemaining = timerConfig.work; }
+    else { timerPhase = 'work'; currentSet++; currentRound = 1; timeRemaining = timerConfig.work; }
     timerLongBeep();
     return true;
 }
@@ -5619,7 +6562,7 @@ function timerTick() {
     timeRemaining--;
     if(timeRemaining <= 0) {
         if(!advanceTimerPhase()) return;
-    } else if(timeRemaining <= 3 && timerPhase !== 'rest') {
+    } else if(timeRemaining <= 3 && timerPhase !== 'rest') { // pas de bips sur les courts repos entre répétitions
         timerShortBeep();
     }
     updateTimerDisplay();
@@ -5636,14 +6579,19 @@ function runTimerInterval() {
 function startTimer() {
     if(timerInterval) return;
     ensureTimerAudio();
+    const setRest = parseDuration(document.getElementById('timer-set-rest').value);
     timerConfig = {
+        mode: 'interval',
         work: Math.max(1, parseInt(document.getElementById('timer-work').value) || 10),
         rest: Math.max(0, parseInt(document.getElementById('timer-rest').value) || 0),
-        rounds: Math.max(1, parseInt(document.getElementById('timer-rounds').value) || 5)
+        reps: Math.max(1, parseInt(document.getElementById('timer-rounds').value) || 1),
+        sets: Math.max(1, parseInt(document.getElementById('timer-sets').value) || 1),
+        setRest: Number.isFinite(setRest) ? Math.max(0, setRest) : 0
     };
     timerPhase = 'prep';
     timeRemaining = TIMER_PREP_SECONDS;
     currentRound = 1;
+    currentSet = 1;
     const status = document.getElementById('timer-status');
     if(status) status.textContent = '';
     setTimerState('running');
@@ -5683,6 +6631,7 @@ function resetTimer() {
     timerPhase = 'prep';
     timeRemaining = TIMER_PREP_SECONDS;
     currentRound = 1;
+    currentSet = 1;
     const timer = timerEl();
     if(timer) { timer.dataset.phase = 'work'; delete timer.dataset.paused; }
     setTimerState('idle');
@@ -5950,17 +6899,15 @@ async function changeAccountPassword() {
     }
 }
 
-// --- Thème clair / sombre (préférence enregistrée sur l'appareil) ---
+// --- Thème : l'appli n'existe plus qu'en mode sombre (charte DESIGN.md) ---
 const THEME_STORAGE_KEY = 'hdf-theme';
 function getThemePreference() {
-    try { return localStorage.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light'; } catch(e) { return 'light'; }
+    return 'dark';
 }
 function applyTheme() {
-    const pref = getThemePreference();
-    const dark = pref === 'dark';
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.dataset.theme = 'dark';
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if(metaTheme) metaTheme.setAttribute('content', dark ? '#0B1220' : '#0055A4');
+    if(metaTheme) metaTheme.setAttribute('content', '#071526');
     if(window.Chart) {
         const styles = getComputedStyle(document.documentElement);
         Chart.defaults.color = styles.getPropertyValue('--text-muted').trim() || '#64748B';

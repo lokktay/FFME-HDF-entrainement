@@ -1,5 +1,7 @@
 # Activer l’espace administrateur — guide pas à pas
 
+> L'application s'appelle désormais **Top Training**. Les identifiants techniques qui contiennent « ffme » (projet Firebase `ffme-plateforme-entrainement`, Worker `ffme-hdf-entrainement`, dépôt GitHub) gardent leur nom : les renommer casserait la connexion et les notifications.
+
 Ce guide est destiné à la personne qui gère le projet Firebase et la publication du site. Il n’est pas nécessaire de modifier le code pour attribuer le rôle admin, mais il faut publier les règles et la nouvelle version du site.
 
 ## Ce qu’il faut préparer

@@ -1,5 +1,7 @@
 # Notifications push : mise en ligne du Worker Cloudflare
 
+> L'application s'appelle désormais **Top Training**. Les identifiants techniques qui contiennent « ffme » (projet Firebase `ffme-plateforme-entrainement`, Worker `ffme-hdf-entrainement`, dépôt GitHub) gardent leur nom : les renommer casserait la connexion et les notifications.
+
 Ce dossier contient le petit serveur qui envoie les notifications aux téléphones.
 Tout se fait dans le navigateur, sans rien installer.
 

@@ -12,6 +12,15 @@ L'appli doit rester claire, lisible et épurée. Les utilisateurs ne doivent jam
 - Avant d'ajouter un élément à un écran, se demander s'il est vraiment utile ici. Sinon le déplacer ou le retirer.
 - En cas de doute entre « plus complet » et « plus simple », choisir le plus simple et me proposer l'autre option.
 
+## Charte graphique
+Toujours suivre [DESIGN.md](DESIGN.md) (couleurs, polices, formes) pour tout écran nouveau ou modifié. L'appli est **uniquement en mode sombre** : les couleurs de la charte sont dans la section « IDENTITÉ TOP TRAINING » à la fin de [styles.css](styles.css).
+
+## Accueil
+L'onglet « Accueil » (identifiant technique `athlete-sessions`, conservé pour ne pas casser les tutoriels et onglets mémorisés) affiche :
+- pour un athlète : prochaine séance, prochain cours, « Ma semaine », séances à faire, historique ;
+- pour un encadrant (initiateur et plus, `canCreateSessions`) : un bouton « Coach / Grimpeur » choisit l'écran (mémorisé sur l'appareil). Vue Coach = à traiter, mes prochains cours (14 jours), suivi des groupes cochés « Afficher le suivi sur l'accueil » (`group.track`) : liste photo · nom · séances en attente / jours d'entraînement prévus (`countUpcomingTrainingDays`). Pas de boutons de création sur l'accueil.
+- Chaque bloc de l'accueil répond à une question simple, avec une phrase d'aide sous le titre.
+
 ## Le porteur du projet n'est pas développeur
 - Explique en français simple, sans jargon (ou en le définissant en une phrase).
 - Avant une modification importante, résume ce que tu vas faire et pourquoi.
@@ -34,6 +43,10 @@ L'appli doit rester claire, lisible et épurée. Les utilisateurs ne doivent jam
 - `description` = texte brut (aperçus, anciennes versions) ; `descriptionHtml` = texte mis en forme, **toujours** affiché via `renderBlockContent` / `sanitizeRichText` (jamais directement en `innerHTML`).
 - Photos : compressées sur l'appareil, une par document dans la collection `blockPhotos` (lisible par le club). Le bloc ne garde que `photoIds`. La bibliothèque commune ne reprend pas les photos (autres clubs).
 - Quand un bloc est recopié (séance, attribution, cours, bibliothèque), utiliser `getBlockContentFields`.
+- Catégories : un bloc a `categories` (liste, lue via `getBlockCategories`) et garde `category` = la première pour les anciennes versions. Liste du club via `getClubCategories` (ajoute « Agrès » aux clubs existants).
+- Intensité prévue d'une séance : `session.intensity` (1 à 10, `getSessionIntensity`), recopiée dans `sessionSnapshot.intensity`.
+- Durée d'un bloc : obligatoire à la création / modification. `block.duration` (secondes) = durée globale saisie en minutes ; `getBlockDuration` prend le calcul du chronométrage s'il existe, sinon cette durée. Les blocs créés avant n'en ont pas.
+- Chronométrage d'un bloc : `block.timing = { sets, reps, work, rest, setRest }` (secondes, 0 = vide), lu via `getBlockTiming`. Repos entre deux blocs d'une séance : `session.blockRests[i]` (repos APRÈS le bloc i), recopié en `block.restAfter` dans les blocs figés. Le chrono (`startTimer`) enchaîne effort / repos × répétitions, puis repos entre séries × séries ; `startRestCountdown` lance un repos seul.
 
 ## Rôles
 Rôles dans un club, du plus bas au plus haut : `athlete` < `initiateur` < `coach` < `entraineur` < `gerant`. Il existe aussi un admin de plateforme (claim Firebase `admin`) et des liens parent ↔ enfant. Toute nouvelle fonction qui touche aux données doit respecter ces droits **dans l'appli ET dans firestore.rules.txt**.
@@ -44,6 +57,7 @@ Rôles dans un club, du plus bas au plus haut : `athlete` < `initiateur` < `coac
 - Si les règles Firestore ont changé, rappeler de les republier dans la console Firebase **avant** de publier le site.
 - Si [notifications-worker/worker.js](notifications-worker/worker.js) a changé, rappeler qu'il faut aussi redéployer le Worker Cloudflare.
 - Grosse nouveauté visible : proposer d'ajouter un tutoriel « nouveautés » dans [tutorials.js](tutorials.js).
+- **À chaque mise en ligne qui change quelque chose pour les utilisateurs** : ajouter une entrée en tête de `PATCH_NOTES` dans [app.js](app.js) (onglet « Nouveautés » de la cloche), en phrases simples : ajouts, modifications, retraits.
 
 ## Sécurité
 - **Le dépôt GitHub est public** : ne jamais y mettre de clé privée, mot de passe, clé de compte de service ni adresse e-mail personnelle. La clé privée des notifications (`VAPID_PRIVATE_JWK`) reste uniquement dans Cloudflare.

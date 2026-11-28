@@ -123,6 +123,8 @@ function startSchoolListeners(clubId, generation) {
                 .sort((a, b) => String(a.courseName || '').localeCompare(String(b.courseName || ''), 'fr', { sensitivity: 'base' }));
             updateSchoolNavVisibility();
             if(document.getElementById('school-space').classList.contains('active')) renderSchool();
+            // L'accueil affiche le prochain cours (élève) et les cours à préparer (encadrant)
+            if(document.getElementById('athlete-sessions-space').classList.contains('active')) renderAthleteSessions();
         }, error => handleRealtimeListenerError("vos cours de l'école d'escalade", generation, error)));
     let query = null;
     if(isClubManager(currentUser, clubId)) {
@@ -139,7 +141,28 @@ function startSchoolListeners(clubId, generation) {
             .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'fr', { sensitivity: 'base' }));
         updateSchoolNavVisibility();
         if(document.getElementById('school-space').classList.contains('active')) renderSchool();
+        if(document.getElementById('athlete-sessions-space').classList.contains('active')) renderAthleteSessions();
+        // Gérant : une fois par connexion, retire les inscriptions d'élèves restées après la suppression d'un cours
+        // (seulement sur une liste confirmée par le serveur, jamais sur une copie locale possiblement incomplète)
+        if(isClubManager(currentUser, clubId) && !snap.metadata.fromCache && schoolOrphanCleanupGeneration !== generation) {
+            schoolOrphanCleanupGeneration = generation;
+            cleanOrphanStudentViews(clubId, new Set(snap.docs.map(doc => doc.id)));
+        }
     }, error => handleRealtimeListenerError("les cours de l'école d'escalade", generation, error)));
+}
+
+// Inscriptions d'élèves dont le cours n'existe plus (ex. cours supprimé avant cette correction) :
+// sans ce nettoyage, les élèves verraient encore le cours dans leur onglet École. Silencieux en cas d'échec.
+let schoolOrphanCleanupGeneration = null;
+async function cleanOrphanStudentViews(clubId, existingCourseIds) {
+    try {
+        const views = await db.collection('schoolStudentViews').where('clubId', '==', clubId).get();
+        const orphans = views.docs.filter(doc => !existingCourseIds.has(doc.data().courseId));
+        await Promise.allSettled(orphans.map(doc => doc.ref.delete()));
+        if(orphans.length) console.info(`École : ${orphans.length} inscription(s) d'élève orpheline(s) retirée(s).`);
+    } catch(error) {
+        console.warn("École : nettoyage des inscriptions orphelines impossible :", error);
+    }
 }
 
 function updateSchoolNavVisibility() {
@@ -149,7 +172,7 @@ function updateSchoolNavVisibility() {
         (canManageSchool() || getMyCourses().length > 0 || schoolStudentViews.length > 0);
     nav.style.display = visible ? 'inline-block' : 'none';
     if(!visible && document.getElementById('school-space').classList.contains('active')) {
-        switchTab(hasCoachRights() ? 'coach-dashboard' : 'athlete-sessions');
+        switchTab('athlete-sessions');
     }
 }
 
@@ -639,21 +662,40 @@ async function deleteCourse(courseId) {
     const course = schoolCourses.find(item => item.id === courseId);
     if(!course || !canManageSchool()) return;
     if(!await showAppConfirm(`Supprimer le cours « ${course.name} » et tous ses appels ? Cette action est définitive.`)) return;
+    // Suppressions une par une (et non en un seul lot) : un lot de nombreux appels et vues élèves
+    // dépassait la limite de vérifications des règles Firestore. Les appels et les vues élèves sont
+    // nettoyés « au mieux » : s'ils résistent, le cours est quand même supprimé et l'étape est signalée.
+    const leftovers = [];
     try {
-        const [attendance, views] = await Promise.all([
-            db.collection('schoolCourses').doc(courseId).collection('attendance').get(),
-            db.collection('schoolStudentViews').where('courseId', '==', courseId).get()
-        ]);
-        const batch = db.batch();
-        attendance.docs.forEach(doc => batch.delete(doc.ref));
-        views.docs.forEach(doc => batch.delete(doc.ref));
-        batch.delete(db.collection('schoolCourses').doc(courseId));
-        await batch.commit();
-        openedCourseId = null;
-        renderSchool();
+        const attendance = await db.collection('schoolCourses').doc(courseId).collection('attendance').get();
+        await Promise.all(attendance.docs.map(doc => doc.ref.delete()));
     } catch(error) {
-        console.error("Erreur de suppression du cours:", error);
-        alert("Impossible de supprimer le cours : " + error.message);
+        console.error("Suppression du cours — appels :", error);
+        leftovers.push(`les appels (${error.code || error.message})`);
+    }
+    // Inscriptions des élèves : chaque vue s'appelle « idDuCours_idDeLÉlève ». On les supprime directement
+    // par leur nom, sans recherche (Firestore refusait la recherche pour le gérant : permission-denied).
+    const viewIds = [...new Set((course.students || [])
+        .filter(student => student.kind === 'member' && student.userId)
+        .map(student => `${courseId}_${student.userId}`))];
+    const viewResults = await Promise.allSettled(viewIds.map(id => db.collection('schoolStudentViews').doc(id).delete()));
+    const failedViews = viewResults.filter(result => result.status === 'rejected');
+    if(failedViews.length) {
+        console.error("Suppression du cours — inscriptions des élèves :", failedViews.map(result => result.reason));
+        leftovers.push(`${failedViews.length} inscription${failedViews.length > 1 ? 's' : ''} d'élève (${failedViews[0].reason.code || failedViews[0].reason.message})`);
+    }
+    try {
+        await db.collection('schoolCourses').doc(courseId).delete();
+    } catch(error) {
+        console.error("Suppression du cours — cours :", error);
+        alert(`Impossible de supprimer le cours (${error.code || 'erreur'}) : ${error.message}\n\nVérifiez que les dernières règles Firestore ont bien été publiées et que votre compte est gérant de ce club.`);
+        return;
+    }
+    closeModal('modal-school-course');
+    openedCourseId = null;
+    renderSchool();
+    if(leftovers.length) {
+        alert(`Le cours est supprimé, mais ${leftovers.join(' et ')} n'ont pas pu être effacés. Envoyez ce message à l'administrateur de l'appli.`);
     }
 }
 
@@ -678,6 +720,8 @@ function openCourseEditor(courseId = null, focusStudents = false) {
         skipped: []
     };
     document.getElementById('school-course-modal-title').textContent = course ? 'Modifier le cours' : 'Créer un cours';
+    // Le gérant peut supprimer le cours directement depuis sa fiche de modification
+    document.getElementById('course-delete-button').hidden = !(course && canManageSchool());
     document.getElementById('course-name').value = course ? course.name || '' : '';
     document.getElementById('course-start-date').value = course ? course.startDate || '' : schoolToday();
     courseEditorState.weekdays = course ? getCourseWeekdays(course) : [schoolParseDate(schoolToday()).getDay()];
@@ -1069,7 +1113,8 @@ async function buildCourseSessionEntry(session) {
         title: String(block.title || '').slice(0, 200),
         category: String(block.category || '').slice(0, 80),
         ...getBlockContentFields(block),
-        description: String(block.description || '').slice(0, 5000)
+        description: String(block.description || '').slice(0, 5000),
+        restAfter: getRestSeconds(block.restAfter)
     }));
     return {
         sessionId: session.id,
