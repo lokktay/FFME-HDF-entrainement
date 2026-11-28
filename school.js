@@ -1068,6 +1068,7 @@ async function buildCourseSessionEntry(session) {
     const blocks = (await getClubSessionBlockSnapshots(session)).slice(0, 100).map(block => ({
         title: String(block.title || '').slice(0, 200),
         category: String(block.category || '').slice(0, 80),
+        ...getBlockContentFields(block),
         description: String(block.description || '').slice(0, 5000)
     }));
     return {
@@ -1146,7 +1147,7 @@ function viewCourseSession(courseId, date) {
         <div class="session-view-block"${categoryColorStyle(block.category)}>
             <div class="card-category" style="margin-bottom:0.5rem;">${escapeHtml(block.category || 'Exercice')}</div>
             <div class="club-session-detail-title">${index + 1}. ${escapeHtml(block.title || 'Exercice')}</div>
-            <div class="club-session-detail-description">${escapeHtml(block.description || '')}</div>
+            <div class="club-session-detail-description">${renderBlockContent(block)}</div>
         </div>`).join('') || '<p class="school-muted">Cette séance ne contient aucun exercice.</p>';
     document.getElementById('school-session-remove').style.display = canRunCourse(course) ? '' : 'none';
     document.getElementById('school-session-remove').onclick = () => removeCourseSession(courseId, date);

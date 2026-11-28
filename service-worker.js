@@ -1,5 +1,5 @@
 // À chaque mise en ligne : incrémenter ASSET_VERSION ici ET les « ?v=… » de index.html
-const ASSET_VERSION = '23';
+const ASSET_VERSION = '24';
 const CACHE_NAME = `ffme-cache-v${ASSET_VERSION}`;
 const urlsToCache = [
   './',

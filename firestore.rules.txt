@@ -561,6 +561,22 @@ service cloud.firestore {
           resource.data.get('authorId', resource.data.get('userId', request.auth.uid)) == request.auth.uid));
     }
 
+    // Photos des blocs (une photo compressée par document) : visibles par les membres du club,
+    // ajoutées par les encadrants, jamais modifiées, supprimables par leur auteur ou le gérant.
+    match /blockPhotos/{photoId} {
+      allow get: if isAuth() && isMyClub(resource.data.clubId);
+      allow create: if isAuth() &&
+        isInstructor(request.resource.data.clubId) &&
+        request.resource.data.keys().hasOnly(['clubId', 'authorId', 'data', 'createdAt']) &&
+        request.resource.data.authorId == request.auth.uid &&
+        request.resource.data.data is string &&
+        request.resource.data.data.size() <= 300000 &&
+        request.resource.data.data.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$') &&
+        request.resource.data.createdAt == request.time;
+      allow delete: if isAuth() &&
+        (resource.data.authorId == request.auth.uid || isClubManager(resource.data.clubId));
+    }
+
     match /sessions/{sessionId} {
       allow get: if isAuth() && isMyClub(resource.data.clubId) &&
         (isClubManager(resource.data.clubId) ||

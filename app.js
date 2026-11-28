@@ -1550,7 +1550,9 @@ function toGlobalLibraryBlocks(blockSnapshots) {
     return blockSnapshots.slice(0, 100).map(block => ({
         category: String(block.category || '').slice(0, 80),
         title: String(block.title || '').slice(0, 200),
-        description: String(block.description || '').slice(0, 5000)
+        description: String(block.description || '').slice(0, 5000),
+        // Les photos restent réservées au club : la bibliothèque commune ne reprend que le texte mis en forme
+        descriptionHtml: String(block.descriptionHtml || '').slice(0, BLOCK_DESCRIPTION_HTML_MAX)
     }));
 }
 
@@ -1600,7 +1602,7 @@ async function importGlobalLibrarySession(entryId) {
                 id: blockId,
                 title: block.title || 'Exercice',
                 category: block.category || 'Autre',
-                description: block.description || '',
+                ...getBlockContentFields(block, { withPhotos: false }),
                 clubId: currentUser.clubId,
                 userId: currentUser.id,
                 authorId: currentUser.id
@@ -1692,7 +1694,7 @@ function renderGlobalLibrarySessions() {
             : '';
         const author = [entry.authorName, entry.clubName].filter(Boolean).map(escapeHtml).join(' · ');
         const blocksList = (entry.blocks || []).map(block =>
-            `<li><strong>${escapeHtml(block.title || 'Exercice')}</strong>${block.category ? ` <span class="global-library-block-cat">${escapeHtml(block.category)}</span>` : ''}${block.description ? `<div class="global-library-block-desc">${escapeHtml(block.description)}</div>` : ''}</li>`
+            `<li><strong>${escapeHtml(block.title || 'Exercice')}</strong>${block.category ? ` <span class="global-library-block-cat">${escapeHtml(block.category)}</span>` : ''}${block.description ? `<div class="global-library-block-desc">${renderBlockContent(block, { withPhotos: false })}</div>` : ''}</li>`
         ).join('');
         return `<div class="card">
                     <div class="card-header" style="align-items:flex-start;">
@@ -2685,6 +2687,341 @@ async function saveNewCategory() {
     }
 }
 
+// === CONTENU DES BLOCS : texte mis en forme + photos ===
+// Le texte mis en forme est enregistré dans `descriptionHtml` (toujours nettoyé avant affichage) ;
+// `description` garde la version texte brut (aperçus, anciennes versions de l'appli).
+// Les photos sont compressées sur l'appareil puis rangées dans la collection `blockPhotos`
+// (une photo par document, lisible par les membres du club) ; le bloc ne garde que leurs identifiants.
+const BLOCK_PHOTO_MAX = 4;
+const BLOCK_PHOTO_MAX_CHARS = 280000;          // ≈ 200 Ko par photo une fois compressée
+const BLOCK_DESCRIPTION_HTML_MAX = 20000;
+const BLOCK_TEXT_COLORS = ['#0F172A', '#DC2626', '#EA580C', '#16A34A', '#2563EB', '#9333EA'];
+const BLOCK_FONTS = {
+    default: { label: 'Police standard', css: '' },
+    serif: { label: 'Classique', css: 'Georgia, "Times New Roman", serif', match: ['georgia', 'times'] },
+    round: { label: 'Arrondie', css: '"Trebuchet MS", "Segoe UI", sans-serif', match: ['trebuchet'] },
+    mono: { label: 'Machine à écrire', css: '"Courier New", Courier, monospace', match: ['courier'] },
+    hand: { label: 'Manuscrite', css: '"Comic Sans MS", "Chalkboard SE", "Segoe Print", cursive', match: ['comic', 'chalkboard', 'segoe print'] }
+};
+
+function getSafeTextColor(value) {
+    const color = String(value || '').trim().toLowerCase();
+    if(/^#[0-9a-f]{3}([0-9a-f]{3})?$/.test(color)) return color;
+    if(/^rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\)$/.test(color)) return color;
+    return '';
+}
+function getSafeFontCss(value) {
+    const family = String(value || '').toLowerCase();
+    const font = Object.values(BLOCK_FONTS).find(item => item.match && item.match.some(word => family.includes(word)));
+    return font ? font.css : '';
+}
+
+// Ne garde que gras, italique, souligné, couleur, police et retours à la ligne : tout le reste est retiré.
+const richTextCache = new Map();
+function sanitizeRichText(html) {
+    const source = String(html || '').slice(0, BLOCK_DESCRIPTION_HTML_MAX);
+    if(richTextCache.has(source)) return richTextCache.get(source);
+    const parsed = new DOMParser().parseFromString(`<div>${source}</div>`, 'text/html').body.firstChild;
+    const output = document.createElement('div');
+    const dropped = new Set(['script', 'style', 'iframe', 'object', 'embed', 'img', 'svg', 'math', 'template', 'noscript', 'video', 'audio', 'link', 'meta', 'input', 'textarea', 'select', 'button', 'form']);
+    const copyChildren = (from, to) => {
+        from.childNodes.forEach(node => {
+            if(node.nodeType === Node.TEXT_NODE) { to.appendChild(document.createTextNode(node.textContent)); return; }
+            if(node.nodeType !== Node.ELEMENT_NODE) return;
+            const tag = node.tagName.toLowerCase();
+            if(dropped.has(tag)) return;
+            if(tag === 'br') { to.appendChild(document.createElement('br')); return; }
+            let target = to;
+            const wrap = name => { const el = document.createElement(name); target.appendChild(el); target = el; };
+            if(tag === 'div' || tag === 'p') wrap('div');
+            const style = node.style || {};
+            const weight = String(style.fontWeight || '');
+            if(tag === 'b' || tag === 'strong' || weight === 'bold' || Number(weight) >= 600) wrap('b');
+            if(tag === 'i' || tag === 'em' || style.fontStyle === 'italic') wrap('i');
+            if(tag === 'u') wrap('u');
+            const color = getSafeTextColor(tag === 'font' ? node.getAttribute('color') : '') || getSafeTextColor(style.color);
+            const font = getSafeFontCss(tag === 'font' ? node.getAttribute('face') : '') || getSafeFontCss(style.fontFamily);
+            if(color || font) {
+                wrap('span');
+                if(color) target.style.color = color;
+                if(font) target.style.fontFamily = font;
+            }
+            copyChildren(node, target);
+        });
+    };
+    if(parsed) copyChildren(parsed, output);
+    const clean = output.innerHTML;
+    if(richTextCache.size > 300) richTextCache.clear();
+    richTextCache.set(source, clean);
+    return clean;
+}
+
+function getValidPhotoIds(value) {
+    return Array.isArray(value)
+        ? value.filter(id => typeof id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(id)).slice(0, BLOCK_PHOTO_MAX)
+        : [];
+}
+
+// Champs de contenu à recopier quand un bloc est figé dans une séance, une attribution ou un cours
+function getBlockContentFields(block, { withPhotos = true } = {}) {
+    const fields = {
+        description: String((block && block.description) || ''),
+        descriptionHtml: String((block && block.descriptionHtml) || '').slice(0, BLOCK_DESCRIPTION_HTML_MAX)
+    };
+    if(withPhotos) fields.photoIds = getValidPhotoIds(block && block.photoIds);
+    return fields;
+}
+
+// Consignes d'un bloc prêtes à afficher (texte mis en forme ou texte brut) suivies de ses photos
+function renderBlockContent(block, { emptyText = '', withPhotos = true } = {}) {
+    const rich = block && block.descriptionHtml ? sanitizeRichText(block.descriptionHtml) : '';
+    const text = rich
+        ? `<div class="rich-text">${rich}</div>`
+        : escapeHtml((block && block.description) || emptyText);
+    return text + (withPhotos ? renderBlockPhotos(block) : '');
+}
+function renderBlockPhotos(block) {
+    const ids = getValidPhotoIds(block && block.photoIds);
+    if(!ids.length) return '';
+    return `<div class="block-photos block-photos-${Math.min(ids.length, 2)}">${ids.map(id =>
+        `<button type="button" class="block-photo" onclick="openBlockPhotoViewer(this)" aria-label="Agrandir la photo"><img data-block-photo-id="${id}" alt="Photo de l'exercice"></button>`
+    ).join('')}</div>`;
+}
+
+// Chargement des photos à la demande : toute image `data-block-photo-id` ajoutée à la page est remplie automatiquement
+const blockPhotoCache = new Map();
+function loadBlockPhoto(id) {
+    if(!blockPhotoCache.has(id)) {
+        blockPhotoCache.set(id, db.collection('blockPhotos').doc(id).get()
+            .then(snap => {
+                const data = snap.exists ? String(snap.data().data || '') : '';
+                return data.startsWith('data:image/jpeg;base64,') ? data : null;
+            })
+            .catch(error => { console.warn("Photo d'exercice indisponible :", id, error); blockPhotoCache.delete(id); return null; }));
+    }
+    return blockPhotoCache.get(id);
+}
+function hydrateBlockPhotos(root = document) {
+    root.querySelectorAll('img[data-block-photo-id]:not([data-photo-state])').forEach(img => {
+        img.dataset.photoState = 'loading';
+        loadBlockPhoto(img.dataset.blockPhotoId).then(src => {
+            if(src) { img.src = src; img.dataset.photoState = 'ready'; }
+            else { img.dataset.photoState = 'missing'; img.alt = 'Photo indisponible'; }
+        });
+    });
+}
+let blockPhotoHydrateScheduled = false;
+new MutationObserver(() => {
+    if(blockPhotoHydrateScheduled) return;
+    blockPhotoHydrateScheduled = true;
+    requestAnimationFrame(() => { blockPhotoHydrateScheduled = false; hydrateBlockPhotos(); });
+}).observe(document.documentElement, { childList: true, subtree: true });
+
+function openBlockPhotoViewer(button) {
+    const img = button && button.querySelector('img');
+    if(!img || !img.src) return;
+    const viewer = document.createElement('div');
+    viewer.className = 'block-photo-viewer';
+    viewer.setAttribute('role', 'dialog');
+    viewer.setAttribute('aria-modal', 'true');
+    viewer.setAttribute('aria-label', 'Photo agrandie');
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'block-photo-viewer-close';
+    close.setAttribute('aria-label', 'Fermer la photo');
+    close.textContent = '×';
+    const large = document.createElement('img');
+    large.src = img.src;
+    large.alt = img.alt;
+    viewer.append(close, large);
+    const remove = () => { viewer.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = event => { if(event.key === 'Escape') remove(); };
+    viewer.addEventListener('click', event => { if(event.target !== large) remove(); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(viewer);
+    close.focus();
+}
+
+// Compression : 1280 px au plus grand côté, JPEG, qualité réduite si besoin pour rester sous ≈ 200 Ko
+function compressBlockPhoto(file) {
+    return new Promise((resolve, reject) => {
+        if(!file || !String(file.type || '').startsWith('image/')) return reject(new Error("Ce fichier n'est pas une image."));
+        if(file.size > 25 * 1024 * 1024) return reject(new Error("La photo est trop lourde (25 Mo maximum)."));
+        const url = URL.createObjectURL(file);
+        const image = new Image();
+        image.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Impossible de lire cette photo.")); };
+        image.onload = () => {
+            URL.revokeObjectURL(url);
+            let maxSide = 1280;
+            for(let attempt = 0; attempt < 4; attempt++) {
+                const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.max(1, Math.round(image.width * scale));
+                canvas.height = Math.max(1, Math.round(image.height * scale));
+                const context = canvas.getContext('2d');
+                context.fillStyle = '#FFFFFF';
+                context.fillRect(0, 0, canvas.width, canvas.height);
+                context.drawImage(image, 0, 0, canvas.width, canvas.height);
+                for(const quality of [0.75, 0.65, 0.55, 0.45]) {
+                    const data = canvas.toDataURL('image/jpeg', quality);
+                    if(data.length <= BLOCK_PHOTO_MAX_CHARS) return resolve(data);
+                }
+                maxSide = Math.round(maxSide * 0.75);
+            }
+            reject(new Error("Impossible de compresser suffisamment cette photo."));
+        };
+        image.src = url;
+    });
+}
+
+// --- Éditeur de bloc ---
+let blockEditorPhotos = [];        // [{ id, data (photo nouvellement ajoutée) ou null (déjà enregistrée) }]
+let blockEditorSelection = null;
+
+function getBlockEditor() { return document.getElementById('block-desc'); }
+const BLOCK_COLOR_NAMES = ['Noir', 'Rouge', 'Orange', 'Vert', 'Bleu', 'Violet'];
+function initBlockEditorToolbar() {
+    const colors = document.getElementById('block-color-panel');
+    if(colors && !colors.childElementCount) {
+        colors.innerHTML = BLOCK_TEXT_COLORS.map((color, index) =>
+            `<button type="button" class="color-swatch" style="--swatch:${color};" aria-label="${BLOCK_COLOR_NAMES[index]}" title="${BLOCK_COLOR_NAMES[index]}" onpointerdown="event.preventDefault()" onclick="applyBlockColor('${color}')"></button>`
+        ).join('');
+    }
+    const fonts = document.getElementById('block-font-panel');
+    if(fonts && !fonts.childElementCount) {
+        fonts.innerHTML = Object.entries(BLOCK_FONTS).map(([id, font]) =>
+            `<button type="button" class="rich-font-option"${font.css ? ` style="font-family:${escapeHtml(font.css)};"` : ''} onpointerdown="event.preventDefault()" onclick="applyBlockFont('${id}')">${escapeHtml(font.label)}</button>`
+        ).join('');
+    }
+    toggleRichPanel(null);
+}
+// Téléphone : couleurs et polices rangées dans des panneaux qui s'ouvrent un par un (sur PC tout reste affiché)
+function toggleRichPanel(name) {
+    ['color', 'font'].forEach(panelName => {
+        const panel = document.getElementById(`block-${panelName}-panel`);
+        const toggle = document.getElementById(`block-${panelName}-toggle`);
+        const open = panelName === name && panel && panel.hidden;
+        if(panel) panel.hidden = !open;
+        if(toggle) toggle.setAttribute('aria-expanded', String(Boolean(open)));
+    });
+}
+function applyBlockColor(color) {
+    formatBlockText('foreColor', color);
+    const dot = document.getElementById('block-color-dot');
+    if(dot) dot.style.background = color;
+    toggleRichPanel(null);
+}
+// Sans texte sélectionné, la police s'applique à toutes les consignes (sinon rien ne changerait à l'écran)
+function applyBlockFont(fontId) {
+    const editor = getBlockEditor();
+    const hasSelection = blockEditorSelection && !blockEditorSelection.collapsed && editor.contains(blockEditorSelection.commonAncestorContainer);
+    if(!hasSelection && editor.textContent.trim()) {
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        blockEditorSelection = range;
+    }
+    formatBlockText('fontName', fontId);
+    if(!hasSelection) {
+        const selection = window.getSelection();
+        if(selection.rangeCount) selection.collapseToEnd();
+    }
+    toggleRichPanel(null);
+}
+document.addEventListener('selectionchange', () => {
+    const editor = getBlockEditor();
+    const selection = window.getSelection();
+    if(!editor || !selection || !selection.rangeCount) return;
+    const range = selection.getRangeAt(0);
+    if(!editor.contains(range.commonAncestorContainer)) return;
+    blockEditorSelection = range.cloneRange();
+    ['bold', 'italic'].forEach(command => {
+        const button = document.getElementById(`block-format-${command}`);
+        if(button) button.setAttribute('aria-pressed', String(document.queryCommandState(command)));
+    });
+});
+function restoreBlockEditorSelection() {
+    const editor = getBlockEditor();
+    editor.focus();
+    if(!blockEditorSelection) return;
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(blockEditorSelection);
+}
+function formatBlockText(command, value = null) {
+    restoreBlockEditorSelection();
+    // Mise en forme en style CSS (et non en balises <font>) pour que la police choisie s'affiche bien
+    document.execCommand('styleWithCSS', false, true);
+    if(command === 'foreColor' && value === BLOCK_TEXT_COLORS[0]) {
+        document.execCommand('foreColor', false, '#0F172A');
+    } else if(command === 'fontName') {
+        const font = BLOCK_FONTS[value] || BLOCK_FONTS.default;
+        // Police standard = police de l'appli (ce style n'est pas conservé à l'enregistrement : le texte reprend la police normale)
+        document.execCommand('fontName', false, font.css || "Inter, -apple-system, 'Segoe UI', Roboto, sans-serif");
+    } else {
+        document.execCommand(command, false, value);
+    }
+    document.dispatchEvent(new Event('selectionchange'));
+}
+function setBlockEditorContent(block) {
+    const editor = getBlockEditor();
+    initBlockEditorToolbar();
+    if(block && block.descriptionHtml) editor.innerHTML = sanitizeRichText(block.descriptionHtml);
+    else editor.textContent = (block && block.description) || '';
+    blockEditorSelection = null;
+    const dot = document.getElementById('block-color-dot');
+    if(dot) dot.style.background = '';
+    blockEditorPhotos = getValidPhotoIds(block && block.photoIds).map(id => ({ id, data: null }));
+    renderBlockEditorPhotos();
+}
+function renderBlockEditorPhotos() {
+    const list = document.getElementById('block-photos-editor');
+    const addButton = document.getElementById('block-photo-add');
+    if(addButton) addButton.hidden = blockEditorPhotos.length >= BLOCK_PHOTO_MAX;
+    if(!list) return;
+    list.innerHTML = blockEditorPhotos.map((photo, index) => `
+        <div class="block-photo-thumb">
+            <img ${photo.data ? `src="${photo.data}"` : `data-block-photo-id="${escapeHtml(photo.id)}"`} alt="Photo ${index + 1} de l'exercice">
+            <button type="button" class="block-photo-remove" aria-label="Retirer la photo ${index + 1}" onclick="removeBlockEditorPhoto(${index})">×</button>
+        </div>`).join('');
+}
+function removeBlockEditorPhoto(index) {
+    blockEditorPhotos.splice(index, 1);
+    renderBlockEditorPhotos();
+}
+async function handleBlockPhotos(event) {
+    const input = event.target;
+    const files = Array.from(input.files || []);
+    input.value = '';
+    const room = BLOCK_PHOTO_MAX - blockEditorPhotos.length;
+    if(files.length > room) alert(`Un bloc peut contenir ${BLOCK_PHOTO_MAX} photos au maximum. Seules les ${room} première(s) seront ajoutées.`);
+    const status = document.getElementById('block-photo-status');
+    if(status) status.textContent = 'Compression des photos…';
+    for(const file of files.slice(0, Math.max(0, room))) {
+        try {
+            const data = await compressBlockPhoto(file);
+            blockEditorPhotos.push({ id: `bph_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, data });
+            renderBlockEditorPhotos();
+        } catch(error) {
+            alert(error.message);
+        }
+    }
+    if(status) status.textContent = '';
+}
+async function uploadNewBlockPhotos() {
+    const newPhotos = blockEditorPhotos.filter(photo => photo.data);
+    await Promise.all(newPhotos.map(photo => db.collection('blockPhotos').doc(photo.id).set({
+        clubId: currentUser.clubId,
+        authorId: currentUser.id,
+        data: photo.data,
+        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    })));
+    newPhotos.forEach(photo => {
+        blockPhotoCache.set(photo.id, Promise.resolve(photo.data));
+        photo.data = null;
+    });
+    return blockEditorPhotos.map(photo => photo.id);
+}
+
 function getMyBlocks() {
     return clubBlocks.filter(b => b.userId === currentUser.id || b.authorId === currentUser.id || (!b.userId && !b.authorId));
 }
@@ -2693,7 +3030,7 @@ function openCreateBlock() {
     editingBlockId = null;
     document.getElementById('modal-block-title-text').textContent = "Créer un Bloc";
     document.getElementById('block-title').value = '';
-    document.getElementById('block-desc').value = '';
+    setBlockEditorContent(null);
     const categorySelect = document.getElementById('block-category');
     if(categorySelect.value === '_new_' && categorySelect.options.length) categorySelect.selectedIndex = 0;
     enhanceSelect(categorySelect);
@@ -2702,7 +3039,7 @@ function openCreateBlock() {
 function openEditBlock(id) {
     editingBlockId = id; const b = clubBlocks.find(x => x.id === id);
     document.getElementById('modal-block-title-text').textContent = "Modifier le Bloc";
-    document.getElementById('block-category').value = b.category; document.getElementById('block-title').value = b.title; document.getElementById('block-desc').value = b.description;
+    document.getElementById('block-category').value = b.category; document.getElementById('block-title').value = b.title; setBlockEditorContent(b);
     enhanceSelect(document.getElementById('block-category'));
     openModal('modal-create-block');
 }
@@ -2722,19 +3059,27 @@ async function deleteBlock(id) {
 
 async function saveBlock() {
     const title = document.getElementById('block-title').value.trim(); 
-    const desc = document.getElementById('block-desc').value.trim(); 
+    const editor = getBlockEditor();
+    const desc = editor.innerText.replace(/ /g, ' ').trim();
+    const descHtml = desc ? sanitizeRichText(editor.innerHTML) : '';
     const cat = document.getElementById('block-category').value;
     if (!title || cat === '_new_') return alert("Veuillez remplir le titre et la catégorie.");
-    
-    let blockData = { 
-        title, 
-        category: cat, 
-        description: desc, 
-        clubId: currentUser.clubId,
-        userId: currentUser.id,
-        authorId: currentUser.id
-    };
+    if (descHtml.length > BLOCK_DESCRIPTION_HTML_MAX) return alert("Les consignes sont trop longues. Raccourcissez le texte ou retirez un peu de mise en forme.");
+
+    const saveButton = document.getElementById('save-block-button');
+    if (saveButton) { saveButton.disabled = true; saveButton.textContent = 'Enregistrement…'; }
     try {
+        const photoIds = await uploadNewBlockPhotos();
+        let blockData = {
+            title,
+            category: cat,
+            description: desc,
+            descriptionHtml: descHtml,
+            photoIds,
+            clubId: currentUser.clubId,
+            userId: currentUser.id,
+            authorId: currentUser.id
+        };
         if (editingBlockId) {
             await db.collection('blocks').doc(editingBlockId).update(blockData);
         } else {
@@ -2747,6 +3092,8 @@ async function saveBlock() {
     } catch(e) {
         console.error("Erreur sauvegarde bloc:", e);
         alert("Erreur lors de l'enregistrement du bloc : " + e.message);
+    } finally {
+        if (saveButton) { saveButton.disabled = false; saveButton.textContent = 'Enregistrer'; }
     }
 }
 
@@ -2781,7 +3128,7 @@ function openBlockPreview(blockId) {
     viewedBlockId = block.id;
     document.getElementById('block-preview-category').textContent = block.category || 'Exercice';
     document.getElementById('block-preview-title').textContent = block.title || 'Exercice sans titre';
-    document.getElementById('block-preview-description').textContent = block.description || 'Aucune consigne renseignée.';
+    document.getElementById('block-preview-description').innerHTML = renderBlockContent(block, { emptyText: 'Aucune consigne renseignée.' });
     openModal('modal-block-preview');
 }
 function addPreviewedBlockToBuilder() {
@@ -2989,7 +3336,7 @@ async function createAssignedSessionSnapshot(session) {
             id: block.id,
             category: block.category || '',
             title: block.title || '',
-            description: block.description || ''
+            ...getBlockContentFields(block)
         };
     }));
 
@@ -3028,7 +3375,7 @@ async function getClubSessionBlockSnapshots(session) {
                 id: blockReference.id || `block-${index}`,
                 category: blockReference.category || '',
                 title: blockReference.title || '',
-                description: blockReference.description || ''
+                ...getBlockContentFields(blockReference)
             };
         }
 
@@ -3056,7 +3403,7 @@ async function getClubSessionBlockSnapshots(session) {
             id: block.id || blockId || `block-${index}`,
             category: block.category || '',
             title: block.title || '',
-            description: block.description || ''
+            ...getBlockContentFields(block)
         };
     }));
 }
@@ -3928,7 +4275,7 @@ async function viewSessionReadonly(assId) {
         return b ? `<div class="session-view-block"${categoryColorStyle(b.category)}>
                     <div class="card-category" style="margin-bottom:0.5rem;">${escapeHtml(b.category)}</div>
                     <div style="font-weight:800; font-size:1.1rem; margin-bottom:0.5rem;">${i+1}. ${escapeHtml(b.title)}</div>
-                    <div style="white-space:pre-wrap; font-size:0.95rem; color:var(--text-muted);">${escapeHtml(b.description)}</div>
+                    <div style="white-space:pre-wrap; font-size:0.95rem; color:var(--text-muted);">${renderBlockContent(b)}</div>
                     ${rpeHtml}
                 </div>` : '';
     }).join('');
@@ -4103,7 +4450,7 @@ async function openAthleteClubSession(sessionId) {
         ? `<div class="club-session-detail-block"${categoryColorStyle(block.category)}>
                 <div class="card-category">${escapeHtml(block.category || 'Exercice')}</div>
                 <div class="club-session-detail-title">${index + 1}. ${escapeHtml(block.title || 'Exercice sans titre')}</div>
-                <div class="club-session-detail-description">${escapeHtml(block.description || '')}</div>
+                <div class="club-session-detail-description">${renderBlockContent(block)}</div>
             </div>`
         : `<div class="club-session-detail-block"><div class="club-session-detail-description">Cet exercice n’est plus disponible.</div></div>`
     ).join('') || '<p class="athlete-club-empty">Cette séance ne contient aucun exercice.</p>';
@@ -4207,7 +4554,7 @@ function openSessionAthlete(assId) {
         <div class="athlete-block-card"${categoryColorStyle(b.category)}>
             <div class="card-category" style="margin-bottom:0.5rem;">${escapeHtml(b.category)}</div>
             <div style="font-weight:800; font-size:1.15rem; margin-bottom:0.5rem; color:var(--ffme-blue-dark);">${i+1}. ${escapeHtml(b.title)}</div>
-            <div style="white-space:pre-wrap; font-size:0.95rem; color:var(--text-dark); line-height:1.5;">${escapeHtml(b.description)}</div>
+            <div style="white-space:pre-wrap; font-size:0.95rem; color:var(--text-dark); line-height:1.5;">${renderBlockContent(b)}</div>
             ${rpeHtml}
         </div>`;
     }).join('');

@@ -7175,3 +7175,322 @@ html[data-theme="dark"] .tutorial-backdrop { background: rgba(0, 0, 0, 0.6); }
 .tutorial-demo .session-card-actions span { display: inline-flex; align-items: center; justify-content: center; }
 html[data-theme="dark"] .tutorial-demo-badge { background: rgba(234, 179, 8, 0.25); color: #FDE68A; }
 @media (prefers-reduced-motion: reduce) { .tutorial-demo { animation: none; } }
+
+/* === Blocs : texte mis en forme et photos === */
+.rich-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin-bottom: 0.5rem;
+}
+.rich-btn {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 0.6rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    color: var(--text-dark);
+    font-size: 1rem;
+    cursor: pointer;
+}
+.rich-btn[aria-pressed="true"] {
+    background: var(--primary-subtle);
+    border-color: var(--primary-border);
+    color: var(--primary);
+}
+.rich-editor {
+    min-height: 140px;
+    max-height: 45vh;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+    cursor: text;
+}
+.rich-editor:empty::before {
+    content: attr(data-placeholder);
+    color: var(--text-light);
+    pointer-events: none;
+}
+.rich-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.block-photos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin-top: 0.75rem;
+    white-space: normal;
+}
+.block-photos-1 {
+    grid-template-columns: minmax(0, 1fr);
+}
+.block-photo {
+    display: block;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--surface-subtle);
+    cursor: zoom-in;
+}
+.block-photo img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+}
+.block-photos-1 .block-photo img {
+    aspect-ratio: auto;
+    max-height: 360px;
+    object-fit: contain;
+}
+.block-photo img[data-photo-state="loading"],
+.block-photo img[data-photo-state="missing"] {
+    min-height: 120px;
+}
+.block-photos-editor {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.block-photos-editor:not(:empty) {
+    margin-bottom: 0.75rem;
+}
+.block-photo-thumb {
+    position: relative;
+    width: 88px;
+    height: 88px;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--surface-subtle);
+}
+.block-photo-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.block-photo-remove {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 32px;
+    height: 32px;
+    min-height: 0;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: rgba(15, 23, 42, 0.75);
+    color: #FFFFFF;
+    font-size: 1.2rem;
+    line-height: 1;
+    cursor: pointer;
+}
+.form-group label.block-photo-add,
+.block-photo-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: auto;
+    margin: 0;
+    cursor: pointer;
+}
+.block-photo-viewer {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(15, 23, 42, 0.92);
+    overscroll-behavior: contain;
+}
+.block-photo-viewer img {
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: var(--radius-md);
+    object-fit: contain;
+}
+.block-photo-viewer-close {
+    position: absolute;
+    top: max(1rem, env(safe-area-inset-top));
+    right: 1rem;
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.15);
+    color: #FFFFFF;
+    font-size: 1.6rem;
+    cursor: pointer;
+}
+/* La règle générale « * { font-family } » ne doit pas écraser la police choisie dans un bloc */
+.rich-editor *,
+.rich-text * {
+    font-family: inherit;
+}
+
+/* --- Fenêtre de création de bloc : outils compacts (téléphone) et grande page (PC) --- */
+.rich-toolbar-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+.rich-toggle {
+    gap: 0.2rem;
+    padding: 0 0.45rem;
+}
+.rich-toggle .ui-icon {
+    width: 16px;
+    height: 16px;
+}
+.rich-toggle[aria-expanded="true"] {
+    background: var(--primary-subtle);
+    border-color: var(--primary-border);
+}
+.rich-color-dot {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--text-dark);
+    box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--border-color);
+}
+.rich-font-glyph {
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.05rem;
+}
+.rich-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+    padding-top: 0.5rem;
+}
+.rich-panel[hidden] {
+    display: none;
+}
+.rich-panel .color-swatch {
+    width: 32px;
+    height: 32px;
+}
+.rich-font-option {
+    min-height: 40px;
+    padding: 0 0.75rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-full);
+    background: var(--surface);
+    color: var(--text-dark);
+    font-size: 0.95rem;
+    cursor: pointer;
+}
+.rich-font-option:hover,
+.rich-btn:hover {
+    border-color: var(--border-hover);
+}
+.block-editor-label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-weight: 600;
+    color: var(--text-dark);
+}
+.block-editor-layout {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+.block-editor-meta .form-group:last-child {
+    margin-bottom: 0;
+}
+.block-editor-photos .form-hint {
+    margin-top: 0.4rem;
+}
+.block-editor-save {
+    width: 100%;
+    margin-top: 1.25rem;
+}
+
+/* Téléphone : barre d'outils sur une seule ligne, collée en haut pendant la saisie, et grande zone de texte */
+@media (max-width: 899px) {
+    .modal-block-editor .rich-toolbar {
+        position: sticky;
+        top: -1px;
+        z-index: 2;
+        margin: 0 -0.25rem 0.5rem;
+        padding: 0.4rem 0.25rem;
+        background: var(--surface);
+    }
+    .modal-block-editor .rich-editor {
+        min-height: 42vh;
+        max-height: none;
+    }
+    .modal-block-editor .block-editor-meta {
+        display: grid;
+        gap: 0.75rem;
+    }
+    .modal-block-editor .block-editor-meta .form-group {
+        margin-bottom: 0;
+    }
+}
+
+/* PC : grande fenêtre façon page, réglages à gauche, consignes sur toute la hauteur à droite, tous les outils visibles */
+@media (min-width: 900px) {
+    .modal.modal-block-editor {
+        width: min(1240px, 96vw);
+        max-width: none;
+        height: 92vh;
+        max-height: 92vh;
+        display: flex;
+        flex-direction: column;
+    }
+    .modal-block-editor .block-editor-layout {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 320px minmax(0, 1fr);
+        grid-template-rows: auto 1fr;
+        grid-template-areas: "meta main" "photos main";
+        gap: 1.5rem 2rem;
+    }
+    .modal-block-editor .block-editor-meta { grid-area: meta; }
+    .modal-block-editor .block-editor-photos { grid-area: photos; overflow-y: auto; }
+    .modal-block-editor .block-editor-main {
+        grid-area: main;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+    .modal-block-editor .rich-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.4rem 1rem;
+        margin-bottom: 0.75rem;
+    }
+    .modal-block-editor .rich-toolbar-row {
+        display: contents;
+    }
+    .modal-block-editor .rich-toggle {
+        display: none;
+    }
+    .modal-block-editor .rich-panel,
+    .modal-block-editor .rich-panel[hidden] {
+        display: flex;
+        padding-top: 0;
+    }
+    .modal-block-editor .rich-editor {
+        flex: 1;
+        min-height: 0;
+        max-height: none;
+        padding: 1.25rem 1.5rem;
+        font-size: 1.05rem;
+    }
+}

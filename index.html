@@ -33,7 +33,7 @@
     <!-- Lien vers notre fichier de style séparé.
          ?v=… : à incrémenter avec CACHE_NAME (service-worker.js) à chaque mise en ligne, pour que
          le navigateur ne mélange jamais un ancien styles.css/app.js avec le nouveau index.html -->
-    <link rel="stylesheet" href="styles.css?v=23">
+    <link rel="stylesheet" href="styles.css?v=24">
     <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0055A4">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -594,8 +594,36 @@
     <div id="modal-competition" class="modal-overlay"><div class="modal" style="max-width:400px;"><div class="modal-header"><h2 id="modal-comp-title-text">Ajouter une compétition</h2><button class="close-btn" onclick="closeModal('modal-competition')">&times;</button></div><div class="form-group"><label>Type</label><input type="text" id="comp-type" class="form-control" placeholder="Ex: Championnat Régional"></div><div class="form-group"><label>Place / Résultat</label><input type="text" id="comp-place" class="form-control" placeholder="Ex: 3ème"></div><div class="form-group"><label>Ressenti</label><textarea id="comp-feeling" class="form-control" placeholder="Sensations, points forts, axes d'amélioration..."></textarea></div><button class="btn-primary" style="width:100%" onclick="saveCompetition()">Enregistrer</button></div></div>
 
     <!-- MODALS CLASSIQUES : Blocs, Builder, etc. -->
-    <div id="modal-create-block" class="modal-overlay" style="z-index: 1010;"><div class="modal"><div class="modal-header"><h2 id="modal-block-title-text">Créer Bloc</h2><button class="close-btn" onclick="closeModal('modal-create-block')">&times;</button></div><div class="form-group"><label>Catégorie</label><select id="block-category" class="form-control" onchange="checkNewCategory(this)"></select></div><div class="form-group"><label>Titre de l'exercice</label><input type="text" id="block-title" class="form-control"></div><div class="form-group"><label>Description / Consignes</label><textarea id="block-desc" class="form-control"></textarea></div><button class="btn-primary" style="width:100%" onclick="saveBlock()">Enregistrer</button></div></div>
-    <div id="modal-block-preview" class="modal-overlay" style="z-index: 1100;"><div class="modal block-preview-modal" role="dialog" aria-modal="true" aria-labelledby="block-preview-title"><div class="modal-header"><div><span id="block-preview-category" class="card-category"></span><h2 id="block-preview-title"></h2></div><button class="close-btn" aria-label="Fermer" onclick="closeModal('modal-block-preview'); viewedBlockId = null;">&times;</button></div><p id="block-preview-description" class="block-preview-description"></p><button class="btn-primary" style="width:100%;" onclick="addPreviewedBlockToBuilder()">Ajouter à la séance</button></div></div>
+    <div id="modal-create-block" class="modal-overlay" style="z-index: 1010;"><div class="modal modal-block-editor"><div class="modal-header"><h2 id="modal-block-title-text">Créer Bloc</h2><button class="close-btn" aria-label="Fermer" onclick="closeModal('modal-create-block')">&times;</button></div>
+    <div class="block-editor-layout">
+        <div class="block-editor-meta">
+            <div class="form-group"><label for="block-category">Catégorie</label><select id="block-category" class="form-control" onchange="checkNewCategory(this)"></select></div>
+            <div class="form-group"><label for="block-title">Titre de l'exercice</label><input type="text" id="block-title" class="form-control"></div>
+        </div>
+        <div class="block-editor-main">
+            <label id="block-desc-label" class="block-editor-label">Description / Consignes</label>
+            <div class="rich-toolbar" role="toolbar" aria-label="Mise en forme du texte">
+                <div class="rich-toolbar-row">
+                    <button type="button" id="block-format-bold" class="rich-btn" aria-label="Gras" title="Gras" aria-pressed="false" onpointerdown="event.preventDefault()" onclick="formatBlockText('bold')"><b>G</b></button>
+                    <button type="button" id="block-format-italic" class="rich-btn" aria-label="Italique" title="Italique" aria-pressed="false" onpointerdown="event.preventDefault()" onclick="formatBlockText('italic')"><i>I</i></button>
+                    <button type="button" id="block-color-toggle" class="rich-btn rich-toggle" aria-label="Couleur du texte" title="Couleur du texte" aria-expanded="false" aria-controls="block-color-panel" onpointerdown="event.preventDefault()" onclick="toggleRichPanel('color')"><span id="block-color-dot" class="rich-color-dot"></span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+                    <button type="button" id="block-font-toggle" class="rich-btn rich-toggle" aria-label="Police du texte" title="Police du texte" aria-expanded="false" aria-controls="block-font-panel" onpointerdown="event.preventDefault()" onclick="toggleRichPanel('font')"><span class="rich-font-glyph">Aa</span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+                    <button type="button" class="rich-btn" aria-label="Effacer la mise en forme" title="Effacer la mise en forme" onpointerdown="event.preventDefault()" onclick="formatBlockText('removeFormat')"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h11v2M9.5 5l-3 14M4 19h6M15 13l6 6M21 13l-6 6"/></svg></button>
+                </div>
+                <div id="block-color-panel" class="rich-panel" role="group" aria-label="Couleur du texte" hidden></div>
+                <div id="block-font-panel" class="rich-panel" role="group" aria-label="Police du texte" hidden></div>
+            </div>
+            <div id="block-desc" class="form-control rich-editor" contenteditable="true" lang="fr" spellcheck="true" role="textbox" aria-multiline="true" aria-labelledby="block-desc-label" data-placeholder="Consignes, répétitions, temps de repos…"></div>
+        </div>
+        <div class="block-editor-photos">
+            <span class="block-editor-label">Photos</span>
+            <div id="block-photos-editor" class="block-photos-editor"></div>
+            <label id="block-photo-add" class="btn-outline block-photo-add"><input type="file" accept="image/*" multiple hidden onchange="handleBlockPhotos(event)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Ajouter des photos</label>
+            <p class="form-hint"><span id="block-photo-status" aria-live="polite"></span> 4 photos maximum, compressées automatiquement.</p>
+        </div>
+    </div>
+    <button id="save-block-button" class="btn-primary block-editor-save" onclick="saveBlock()">Enregistrer</button></div></div>
+    <div id="modal-block-preview" class="modal-overlay" style="z-index: 1100;"><div class="modal block-preview-modal" role="dialog" aria-modal="true" aria-labelledby="block-preview-title"><div class="modal-header"><div><span id="block-preview-category" class="card-category"></span><h2 id="block-preview-title"></h2></div><button class="close-btn" aria-label="Fermer" onclick="closeModal('modal-block-preview'); viewedBlockId = null;">&times;</button></div><div id="block-preview-description" class="block-preview-description"></div><button class="btn-primary" style="width:100%;" onclick="addPreviewedBlockToBuilder()">Ajouter à la séance</button></div></div>
     <div id="modal-new-category" class="modal-overlay" style="z-index: 1020;"><div class="modal" style="max-width: 400px;"><div class="modal-header"><h2>Nouvelle catégorie</h2><button class="close-btn" onclick="closeModal('modal-new-category')">&times;</button></div>
         <div class="form-group"><label for="new-category-name">Nom du thème</label><input type="text" id="new-category-name" class="form-control" maxlength="40" placeholder="Ex : Mobilité" oninput="selectNewCategoryColor(newCategoryColor)"></div>
         <div class="form-group"><label>Couleur</label>
@@ -889,9 +917,9 @@
     </div>
 
     <!-- Liens vers les fichiers JavaScript (school.js ne fait que déclarer des fonctions : chargé en premier) -->
-    <script defer src="school.js?v=23"></script>
-    <script defer src="tutorials.js?v=23"></script>
-    <script defer src="app.js?v=23"></script>
+    <script defer src="school.js?v=24"></script>
+    <script defer src="tutorials.js?v=24"></script>
+    <script defer src="app.js?v=24"></script>
     <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
