@@ -3083,7 +3083,53 @@ function formatDuration(seconds) {
     if(seconds < 60) return `${seconds} s`;
     const minutes = Math.floor(seconds / 60);
     const rest = seconds % 60;
+    // Au-delà d'une heure : « 1h49 », « 2h »
+    if(minutes >= 60) {
+        const hours = Math.floor(minutes / 60);
+        const left = minutes % 60;
+        return left ? `${hours}h${String(left).padStart(2, '0')}` : `${hours}h`;
+    }
     return rest ? `${minutes} min ${String(rest).padStart(2, '0')}` : `${minutes} min`;
+}
+// --- Champs de durée avec unité « s » / « min » changeable d'un toucher ---
+const DURATION_UNIT_SECONDS = { s: 1, min: 60 };
+function getDurationUnitButton(id) {
+    return document.querySelector(`.unit-toggle[data-for="${id}"]`);
+}
+function setDurationUnit(button, unit) {
+    if(!button) return;
+    button.dataset.unit = unit;
+    button.textContent = unit === 'min' ? 'min' : 's';
+    button.setAttribute('aria-label', `Unité : ${unit === 'min' ? 'minutes' : 'secondes'} (toucher pour changer)`);
+}
+function toggleDurationUnit(button) {
+    setDurationUnit(button, button.dataset.unit === 'min' ? 's' : 'min');
+    const input = document.getElementById(button.dataset.for);
+    if(input) input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+// Remplit un champ : minutes si la durée tombe juste, sinon secondes ; vide → unité par défaut
+function setDurationField(id, seconds) {
+    const input = document.getElementById(id);
+    const button = getDurationUnitButton(id);
+    if(!input) return;
+    if(!seconds) {
+        input.value = '';
+        if(button) setDurationUnit(button, button.dataset.defaultUnit || 's');
+        return;
+    }
+    const unit = seconds >= 60 && seconds % 60 === 0 ? 'min' : (seconds >= 60 && seconds % 30 === 0 ? 'min' : 's');
+    setDurationUnit(button, unit);
+    input.value = String(Math.round(seconds / DURATION_UNIT_SECONDS[unit] * 10) / 10).replace('.', ',');
+}
+// Lit un champ en secondes (0 si vide, NaN si ce n'est pas un nombre) ; « 5:00 » reste compris
+function readDurationField(id) {
+    const input = document.getElementById(id);
+    const text = String(input ? input.value : '').trim().replace(',', '.');
+    if(!text) return 0;
+    if(text.includes(':')) return parseDuration(text);
+    if(!/^\d+(\.\d+)?$/.test(text)) return NaN;
+    const button = getDurationUnitButton(id);
+    return Math.round(parseFloat(text) * DURATION_UNIT_SECONDS[button ? button.dataset.unit : 's']);
 }
 // Valeur affichée dans un champ de durée : « 45 » (secondes) ou « 5:00 »
 function formatDurationInput(seconds) {
@@ -3100,6 +3146,11 @@ function estimateTimingSeconds(timing) {
     return sets * oneSet + (sets - 1) * timing.setRest;
 }
 // Phrase claire : « 4 séries de 6 × (6 s d'effort / 4 s de repos) · 5 min entre les séries »
+// Durée courte d'un bloc pour les listes et cartes : « ≈ 19 min » (vide si inconnue)
+function formatBlockDurationShort(block) {
+    const seconds = getBlockDuration(block);
+    return seconds ? `≈ ${formatDuration(Math.max(60, Math.round(seconds / 60) * 60))}` : '';
+}
 function describeTiming(timing) {
     if(!timing) return '';
     const parts = [];
@@ -3172,9 +3223,9 @@ function setTimingInputs(timing) {
     const value = timing || {};
     document.getElementById('timing-sets').value = value.sets || '';
     document.getElementById('timing-reps').value = value.reps || '';
-    document.getElementById('timing-work').value = formatDurationInput(value.work);
-    document.getElementById('timing-rest').value = formatDurationInput(value.rest);
-    document.getElementById('timing-set-rest').value = formatDurationInput(value.setRest);
+    setDurationField('timing-work', value.work);
+    setDurationField('timing-rest', value.rest);
+    setDurationField('timing-set-rest', value.setRest);
     updateTimingSummary();
 }
 // Lit les champs ; { error } si une durée n'est pas comprise
@@ -3182,9 +3233,9 @@ function readTimingInputs() {
     const raw = {};
     for(const [key, id] of Object.entries(TIMING_INPUTS)) {
         const text = document.getElementById(id).value;
-        const value = key === 'sets' || key === 'reps' ? (text.trim() ? Number(text) : 0) : parseDuration(text);
+        const value = key === 'sets' || key === 'reps' ? (text.trim() ? Number(text) : 0) : readDurationField(id);
         if(!Number.isFinite(value) || value < 0) {
-            return { error: `« ${text} » n'est pas compris. Écrivez par exemple 45 (secondes) ou 5:00 (minutes).` };
+            return { error: `« ${text} » n'est pas un nombre. Écrivez par exemple 45, puis choisissez l'unité (s ou min).` };
         }
         raw[key] = Math.round(value);
     }
@@ -3242,7 +3293,7 @@ function prefillBlockChrono(index) {
     document.getElementById('timer-rest').value = timing.rest || 0;
     document.getElementById('timer-rounds').value = timing.reps || 1;
     document.getElementById('timer-sets').value = timing.sets || 1;
-    document.getElementById('timer-set-rest').value = formatDurationInput(timing.setRest) || '0';
+    setDurationField('timer-set-rest', timing.setRest);
     const status = document.getElementById('timer-status');
     if(status) status.textContent = `Prêt pour « ${block.title || 'l’exercice'} »`;
     toggleChrono(true);
@@ -3366,7 +3417,9 @@ function setBlockEditorContent(block) {
     if(dot) dot.style.background = '';
     blockEditorPhotos = getValidPhotoIds(block && block.photoIds).map(id => ({ id, data: null }));
     const durationInput = getBlockDurationInput(block);
-    document.getElementById('block-duration').value = durationInput ? String(Math.round(durationInput / 60 * 10) / 10).replace('.', ',') : '';
+    setDurationField('block-duration', durationInput);
+    // Une durée globale s'exprime d'abord en minutes
+    if(!durationInput) setDurationUnit(getDurationUnitButton('block-duration'), 'min');
     setTimingInputs(getBlockTiming(block));
     renderBlockEditorPhotos();
 }
@@ -3466,8 +3519,8 @@ async function saveBlock() {
     const timingInput = readTimingInputs();
     if (timingInput.error) return alert("Chronométrage : " + timingInput.error);
     const durationText = document.getElementById('block-duration').value;
-    const durationSeconds = parseMinutes(durationText);
-    if (!Number.isFinite(durationSeconds) || durationSeconds < 0) return alert(`Durée : « ${durationText} » n'est pas compris. Écrivez un nombre de minutes, par exemple 15.`);
+    const durationSeconds = readDurationField('block-duration');
+    if (!Number.isFinite(durationSeconds) || durationSeconds < 0) return alert(`Durée : « ${durationText} » n'est pas un nombre. Écrivez par exemple 15, puis choisissez l'unité (s ou min).`);
     if (!durationSeconds && !estimateTimingSeconds(timingInput.timing)) {
         document.getElementById('block-duration').focus();
         return alert("Indiquez la durée estimée de l'exercice (en minutes), ou remplissez le chronométrage précis avec un temps d'effort.");
@@ -3520,7 +3573,7 @@ function updateBuilderBlocksList() {
         const firstLines = String(b.description || '').split(/\r?\n/).slice(0, 2).join('\n');
         return `<div class="builder-block-card"${categoryColorStyle(b.category)}>
             <button type="button" class="builder-block-preview-button" onclick="openBlockPreview('${escapeHtml(b.id)}')">
-                <span class="builder-block-category">${escapeHtml(getBlockCategories(b).join(' · '))}${getBlockDuration(b) ? '' : ' · <em class="duration-missing-text">durée à compléter</em>'}</span>
+                <span class="builder-block-category">${escapeHtml(getBlockCategories(b).join(' · '))}</span>${getBlockDuration(b) ? '' : '<em class="duration-missing-text">Durée à compléter</em>'}
                 <strong>${escapeHtml(b.title)}</strong>
                 <span class="builder-block-description-preview">${escapeHtml(firstLines) || 'Aucune consigne renseignée.'}</span>
             </button>
@@ -3648,7 +3701,7 @@ function updateBuilderSeq() {
         if(timing || blockDuration) {
             const timingLine = document.createElement('div');
             timingLine.className = 'builder-timing-line';
-            timingLine.textContent = timing ? describeTiming(timing) : `≈ ${formatDuration(Math.max(60, Math.round(blockDuration / 60) * 60))}`;
+            timingLine.textContent = formatBlockDurationShort(block);
             details.appendChild(timingLine);
         }
         item.append(details, controls);
@@ -4022,7 +4075,7 @@ function renderLibraryBlockCard(block) {
             </div>
         </div>
         <h3 class="card-title">${escapeHtml(block.title || 'Exercice')}</h3>
-        ${timing ? `<p class="library-timing">${uiIcon('clock')}${escapeHtml(describeTiming(timing))}</p>` : (getBlockDuration(block) ? `<p class="library-timing">${uiIcon('clock')}≈ ${escapeHtml(formatDuration(Math.max(60, Math.round(getBlockDuration(block) / 60) * 60)))}</p>` : `<button type="button" class="duration-missing" onclick="openEditBlock('${escapeHtml(block.id)}')">${uiIcon('clock')}Durée à compléter</button>`)}
+        ${getBlockDuration(block) ? `<p class="library-timing">${uiIcon('clock')}${escapeHtml(formatBlockDurationShort(block))}</p>` : `<button type="button" class="duration-missing" onclick="openEditBlock('${escapeHtml(block.id)}')">${uiIcon('clock')}Durée à compléter</button>`}
         ${preview ? `<p class="library-meta library-preview">${escapeHtml(preview)}</p>` : ''}
         ${photos ? `<p class="library-meta">${photos} photo${photos > 1 ? 's' : ''}</p>` : ''}
     </article>`;
@@ -5381,6 +5434,7 @@ function openSessionAthlete(assId) {
     currentSessionBlocks = sessionBlocks.filter(Boolean);
     sessionStepsDone = new Set(a.isDone ? currentSessionBlocks.map((_, index) => index) : []);
     sessionStepOpen = a.isDone ? -1 : 0;
+    sessionPendingRestIndex = -1;
     renderSessionSteps(a);
     
     const btn = document.getElementById('btn-validate-session');
@@ -5396,6 +5450,7 @@ function openSessionAthlete(assId) {
 let sessionStepsDone = new Set();
 let sessionStepOpen = 0;
 let sessionStepEfforts = {};
+let sessionPendingRestIndex = -1; // repos à proposer juste après l'exercice qui vient d'être fini
 
 function renderSessionSteps(assignment) {
     const container = document.getElementById('view-session-content-athlete');
@@ -5450,14 +5505,22 @@ function renderSessionSteps(assignment) {
             </div>`;
         }
         const rest = !isLast ? getRestSeconds(block.restAfter) : 0;
-        const restRow = rest ? `<div class="sv-rest">
+        const nextBlock = currentSessionBlocks[index + 1];
+        const restRow = rest && index === sessionPendingRestIndex ? `<section class="sv-rest-card" id="sv-rest-pending" aria-live="polite">
+                <div class="sv-rest-card-text">
+                    <span class="home-eyebrow">C'est l'heure du repos</span>
+                    <strong>${escapeHtml(formatDuration(rest))}</strong>
+                    <span>avant « ${escapeHtml((nextBlock && nextBlock.title) || 'l\u2019exercice suivant')} »</span>
+                </div>
+                <button type="button" class="sv-rest-start" onclick="launchSessionRest(${index})">${uiIcon('clock')}Lancer le repos</button>
+            </section>` : rest ? `<div class="sv-rest">
                 <span>${uiIcon('clock')}Repos ${escapeHtml(formatDuration(rest))} avant l'exercice suivant</span>
                 <button type="button" class="btn-text" onclick="startRestCountdown(${rest}, 'Repos avant l\\u2019exercice suivant')">Lancer</button>
             </div>` : '';
         return `<article class="sv-step${open ? ' is-open' : ''}${done ? ' is-done' : ''}"${categoryColorStyle(block.category)}>
                 <button type="button" class="sv-step-head" aria-expanded="${open}" onclick="openSessionStep(${index})">
                     <span class="sv-step-number" aria-hidden="true">${done ? uiIcon('check') : index + 1}</span>
-                    <span class="sv-step-title"><strong>${escapeHtml(block.title || 'Exercice')}</strong>${!open && timing ? `<small>${escapeHtml(describeTiming(timing))}</small>` : ''}</span>
+                    <span class="sv-step-title"><strong>${escapeHtml(block.title || 'Exercice')}</strong>${!open && getBlockDuration(block) ? `<small>${escapeHtml(formatBlockDurationShort(block))}</small>` : ''}</span>
                     <span class="sv-step-cats">${getBlockCategories(block).map(category => `<span class="card-category"${categoryColorStyle(category)}>${escapeHtml(category)}</span>`).join('')}</span>
                 </button>
                 ${body}
@@ -5471,6 +5534,13 @@ function renderSessionSteps(assignment) {
         </div>${items}`;
 }
 
+function launchSessionRest(index) {
+    const block = currentSessionBlocks[index];
+    const rest = getRestSeconds(block && block.restAfter);
+    sessionPendingRestIndex = -1;
+    renderSessionSteps();
+    startRestCountdown(rest, 'Repos avant l\u2019exercice suivant');
+}
 function openSessionStep(index) {
     sessionStepOpen = sessionStepOpen === index ? -1 : index;
     renderSessionSteps();
@@ -5485,11 +5555,13 @@ function nextSessionStep(index) {
     sessionStepsDone.add(index);
     const next = currentSessionBlocks.findIndex((_, item) => item > index && !sessionStepsDone.has(item));
     sessionStepOpen = next;
+    // Un repos est prévu après cet exercice : on l'affiche en grand, prêt à lancer
+    sessionPendingRestIndex = next !== -1 && getRestSeconds(currentSessionBlocks[index] && currentSessionBlocks[index].restAfter) ? index : -1;
     renderSessionSteps();
-    // Dernier exercice : on descend au bilan ; sinon on garde l'exercice suivant en vue
+    // Dernier exercice : on descend au bilan ; sinon au repos (s'il y en a un) puis à l'exercice suivant
     const target = next === -1
         ? document.getElementById('session-review')
-        : document.querySelector('#view-session-content-athlete .sv-step.is-open');
+        : document.getElementById('sv-rest-pending') || document.querySelector('#view-session-content-athlete .sv-step.is-open');
     if(target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -6579,7 +6651,7 @@ function runTimerInterval() {
 function startTimer() {
     if(timerInterval) return;
     ensureTimerAudio();
-    const setRest = parseDuration(document.getElementById('timer-set-rest').value);
+    const setRest = readDurationField('timer-set-rest');
     timerConfig = {
         mode: 'interval',
         work: Math.max(1, parseInt(document.getElementById('timer-work').value) || 10),

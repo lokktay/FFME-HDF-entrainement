@@ -614,7 +614,7 @@
         <!-- Durée du bloc (obligatoire) : soit une durée globale, soit un chronométrage précis qui la calcule -->
         <fieldset class="block-editor-timing">
             <legend class="block-editor-label">Durée de l'exercice</legend>
-            <label class="timing-field timing-duration"><span>Durée estimée (minutes) <small id="block-duration-required">obligatoire</small></span><input id="block-duration" type="text" inputmode="numeric" placeholder="ex. 15" oninput="updateTimingSummary()"></label>
+            <label class="timing-field timing-duration"><span>Durée estimée <small id="block-duration-required">obligatoire</small></span><span class="unit-input"><input id="block-duration" type="text" inputmode="decimal" placeholder="ex. 15" oninput="updateTimingSummary()"><button type="button" class="unit-toggle" data-for="block-duration" data-unit="min" data-default-unit="min" aria-label="Unité : minutes (toucher pour changer)" onclick="toggleDurationUnit(this)">min</button></span></label>
             <p id="block-duration-hint" class="form-hint">Une durée globale suffit. Pour un exercice minuté, remplissez plutôt le chronométrage précis : la durée sera calculée.</p>
             <div class="timing-or"><span>ou chronométrage précis</span></div>
             <p class="form-hint">Remplissez seulement ce qui sert : l'athlète aura le chrono prêt à lancer.</p>
@@ -622,15 +622,15 @@
                 <span class="timing-group-title">Les séries</span>
                 <div class="timing-row">
                     <label class="timing-field"><span>Nombre de séries</span><input id="timing-sets" type="number" min="0" max="50" inputmode="numeric" placeholder="ex. 4" oninput="updateTimingSummary()"></label>
-                    <label class="timing-field"><span>Repos entre les séries</span><input id="timing-set-rest" type="text" inputmode="numeric" placeholder="ex. 5:00" oninput="updateTimingSummary()"></label>
+                    <label class="timing-field"><span>Repos entre les séries</span><span class="unit-input"><input id="timing-set-rest" type="text" inputmode="decimal" placeholder="ex. 5" oninput="updateTimingSummary()"><button type="button" class="unit-toggle" data-for="timing-set-rest" data-unit="min" data-default-unit="min" aria-label="Unité : minutes (toucher pour changer)" onclick="toggleDurationUnit(this)">min</button></span></label>
                 </div>
             </div>
             <div class="timing-group">
                 <span class="timing-group-title">Dans une série</span>
                 <div class="timing-row timing-row-3">
                     <label class="timing-field"><span>Répétitions</span><input id="timing-reps" type="number" min="0" max="100" inputmode="numeric" placeholder="ex. 6" oninput="updateTimingSummary()"></label>
-                    <label class="timing-field"><span>Effort (s)</span><input id="timing-work" type="text" inputmode="numeric" placeholder="ex. 6" oninput="updateTimingSummary()"></label>
-                    <label class="timing-field"><span>Repos (s)</span><input id="timing-rest" type="text" inputmode="numeric" placeholder="ex. 4" oninput="updateTimingSummary()"></label>
+                    <label class="timing-field"><span>Effort</span><span class="unit-input"><input id="timing-work" type="text" inputmode="decimal" placeholder="ex. 6" oninput="updateTimingSummary()"><button type="button" class="unit-toggle" data-for="timing-work" data-unit="s" data-default-unit="s" aria-label="Unité : secondes (toucher pour changer)" onclick="toggleDurationUnit(this)">s</button></span></label>
+                    <label class="timing-field"><span>Repos</span><span class="unit-input"><input id="timing-rest" type="text" inputmode="decimal" placeholder="ex. 4" oninput="updateTimingSummary()"><button type="button" class="unit-toggle" data-for="timing-rest" data-unit="s" data-default-unit="s" aria-label="Unité : secondes (toucher pour changer)" onclick="toggleDurationUnit(this)">s</button></span></label>
                 </div>
             </div>
             <div id="timing-preview" class="timing-preview" aria-hidden="true"></div>
@@ -680,8 +680,7 @@
                             <label>Répétitions <input type="number" id="timer-rounds" value="5" min="1" inputmode="numeric"></label>
                             <span class="timer-inputs-title">Séries</span>
                             <label>Nombre <input type="number" id="timer-sets" value="1" min="1" inputmode="numeric"></label>
-                            <label>Repos entre séries <input type="text" id="timer-set-rest" value="0" inputmode="numeric" placeholder="5:00" aria-describedby="timer-set-rest-hint"></label>
-                            <small id="timer-set-rest-hint" class="timer-hint">Secondes (90) ou minutes (5:00)</small>
+                            <label>Repos entre séries <span class="unit-input"><input type="text" id="timer-set-rest" value="0" inputmode="decimal" placeholder="5"><button type="button" class="unit-toggle" data-for="timer-set-rest" data-unit="min" data-default-unit="min" aria-label="Unité : minutes (toucher pour changer)" onclick="toggleDurationUnit(this)">min</button></span></label>
                         </div>
                         <span id="timer-status" class="timer-status"></span>
                         <button type="button" class="timer-btn timer-btn-start" onclick="startTimer()">Démarrer</button>

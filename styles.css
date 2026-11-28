@@ -9302,3 +9302,150 @@ body.has-modal .chat-btn-float {
     margin-left: auto;
     margin-right: 0;
 }
+
+/* PC : la fenêtre du bloc défile dans sa zone centrale, le bouton « Enregistrer » reste en dessous
+   (la colonne de gauche — catégories, titre, durée, photos — passait sous le bouton) */
+@media (min-width: 900px) {
+    .modal-block-editor .block-editor-layout {
+        overflow-y: auto;
+        grid-template-rows: auto auto auto;
+        grid-template-areas: "meta main" "timing main" "photos main";
+        align-content: start;
+        padding-right: 0.25rem;
+    }
+    .modal-block-editor .block-editor-photos {
+        overflow: visible;
+    }
+    .modal-block-editor .rich-editor {
+        min-height: 420px;
+    }
+    .modal-block-editor .block-editor-save {
+        flex-shrink: 0;
+    }
+    /* Création de séance : la liste des blocs garde de la hauteur, le panneau défile si besoin */
+    .modal-builder .builder-main {
+        overflow-y: auto;
+    }
+    .modal-builder #session-sequence {
+        min-height: 260px;
+    }
+}
+.duration-missing-text {
+    display: block;
+    margin-top: 0.15rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+/* --- Champs de durée : nombre + unité « s / min » changeable d'un toucher --- */
+.unit-input {
+    display: flex;
+    align-items: stretch;
+    gap: 0;
+    min-width: 0;
+}
+.unit-input input {
+    flex: 1;
+    min-width: 0;
+    border-top-right-radius: 0 !important;
+    border-bottom-right-radius: 0 !important;
+}
+.unit-toggle {
+    flex-shrink: 0;
+    min-width: 46px;
+    min-height: 44px;
+    padding: 0 0.6rem;
+    border: 1px solid var(--border-color);
+    border-left: none;
+    border-radius: 0 var(--radius-md) var(--radius-md) 0;
+    background: var(--primary-subtle);
+    color: var(--primary-dark);
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 800;
+    cursor: pointer;
+}
+.unit-toggle:hover {
+    background: rgba(31, 111, 235, 0.28);
+}
+.timer-inputs .unit-input input {
+    width: 44px;
+}
+.timer-inputs .unit-toggle {
+    min-width: 36px;
+    min-height: 0;
+    padding: 0 0.35rem;
+    border: none;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: rgba(255, 255, 255, 0.12);
+    color: inherit;
+    font-size: 0.75rem;
+}
+
+/* --- Repos après « Exercice suivant » : carte bien visible, chrono en un toucher --- */
+.sv-rest-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1.1rem;
+    border-radius: var(--radius-lg);
+    border: 1px solid var(--mint-border);
+    background: var(--mint-subtle);
+    scroll-margin-top: 90px;
+}
+.sv-rest-card-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    min-width: 0;
+}
+.sv-rest-card-text .home-eyebrow {
+    color: var(--mint);
+}
+.sv-rest-card-text strong {
+    font-family: var(--font-display);
+    font-size: 2rem;
+    line-height: 1.05;
+    color: var(--text-dark);
+}
+.sv-rest-card-text > span:last-child {
+    font-size: 0.88rem;
+    color: var(--text-muted);
+}
+.sv-rest-start {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 52px;
+    padding: 0 1.1rem;
+    border: none;
+    border-radius: var(--radius-md);
+    background: var(--mint);
+    color: var(--on-mint);
+    font: inherit;
+    font-size: 0.98rem;
+    font-weight: 800;
+    cursor: pointer;
+}
+.sv-rest-start .ui-icon {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+}
+@media (max-width: 420px) {
+    .sv-rest-card {
+        flex-direction: column;
+        align-items: stretch;
+    }
+}
+
+/* --- Bouton du chrono en haut d'une séance : l'icône n'est plus écrasée sur PC --- */
+.btn-outline.chrono-toggle {
+    padding: 0 !important;
+    flex-shrink: 0;
+}
+.chrono-toggle svg {
+    flex-shrink: 0;
+}
