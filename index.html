@@ -24,7 +24,7 @@
     <!-- Lien vers notre fichier de style séparé.
          ?v=… : à incrémenter avec CACHE_NAME (service-worker.js) à chaque mise en ligne, pour que
          le navigateur ne mélange jamais un ancien styles.css/app.js avec le nouveau index.html -->
-    <link rel="stylesheet" href="styles.css?v=25">
+    <link rel="stylesheet" href="styles.css?v=26">
     <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#071526">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -748,6 +748,23 @@
 
                     <label class="session-review-notes-label" for="session-annotation">Notes</label>
                     <textarea id="session-annotation" class="form-control session-review-notes" placeholder="Comment t'es-tu senti ?…"></textarea>
+
+                    <!-- Vidéos pour le coach : envoyées tout de suite (pas besoin de valider la séance) -->
+                    <div class="session-videos" role="group" aria-labelledby="session-videos-title">
+                        <div class="session-videos-head">
+                            <span class="session-review-notes-label" id="session-videos-title">Vidéos pour ton coach</span>
+                            <span class="session-videos-count" id="session-videos-count"></span>
+                        </div>
+                        <p class="session-videos-hint">Filme un passage ou un exercice : ton coach la regarde et te répond en commentaire. Jusqu’à 3 minutes, gardée 30 jours.</p>
+                        <div id="session-videos-list" class="session-videos-list"></div>
+                        <div id="session-video-progress" class="session-video-progress" hidden>
+                            <div class="session-video-progress-bar"><span id="session-video-progress-fill"></span></div>
+                            <span id="session-video-progress-label" aria-live="polite">Envoi…</span>
+                        </div>
+                        <input type="file" id="session-video-input" accept="video/*" hidden onchange="uploadSessionVideo(this)">
+                        <button type="button" id="session-video-add" class="btn-outline session-video-add" onclick="document.getElementById('session-video-input').click()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/></svg>Ajouter une vidéo</button>
+                    </div>
+
                     <button id="btn-validate-session" class="btn-secondary session-review-submit">Valider ma séance</button>
                 </section>
             </div>
@@ -773,6 +790,7 @@
                     </div>
                     <label style="font-weight:800; display:block; margin-bottom:0.5rem;">Notes</label>
                     <div style="background:var(--bg-color); padding:1rem; border-radius:var(--radius-md); font-size:0.95rem; white-space:pre-wrap; min-height:60px;" id="ro-val-note"></div>
+                    <div id="ro-videos" class="ro-videos" hidden></div>
                 </div>
 
                 <h3 class="ro-blocks-title" style="margin:0 0 0.5rem;">Exercices de la séance</h3>
@@ -946,9 +964,9 @@
     </div>
 
     <!-- Liens vers les fichiers JavaScript (school.js ne fait que déclarer des fonctions : chargé en premier) -->
-    <script defer src="school.js?v=25"></script>
-    <script defer src="tutorials.js?v=25"></script>
-    <script defer src="app.js?v=25"></script>
+    <script defer src="school.js?v=26"></script>
+    <script defer src="tutorials.js?v=26"></script>
+    <script defer src="app.js?v=26"></script>
     <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {

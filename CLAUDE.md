@@ -38,6 +38,15 @@ L'onglet « Accueil » (identifiant technique `athlete-sessions`, conservé pour
 - **Firebase** (projet `ffme-plateforme-entrainement`) : connexion des comptes (Auth) et base de données (Firestore), chargés depuis le CDN en version « compat » 10.13.
 - [firestore.rules.txt](firestore.rules.txt) : règles de sécurité Firestore (qui peut lire ou écrire quoi). Elles sont publiées **à la main** en copiant tout le fichier dans la console Firebase (voir [ADMIN_SETUP.md](ADMIN_SETUP.md)).
 - [notifications-worker/](notifications-worker/) : petit serveur Cloudflare Worker qui envoie les notifications push (voir son README).
+- **Cloudflare R2** (bucket en Europe, sortie de données gratuite) : vidéos des athlètes. Pas de règles à publier : c'est le Worker qui vérifie les droits. Mise en route : [VIDEOS_SETUP.md](VIDEOS_SETUP.md).
+
+## Vidéos pour le coach
+- L'athlète (ou son parent lié) ajoute jusqu'à 3 vidéos (500 Mo max) dans le bilan d'une séance ; envoi immédiat, sans valider la séance.
+- Compression sur le téléphone avant l'envoi (`compressVideo`) : bibliothèque Mediabunny chargée depuis jsDelivr (version figée), 1080p max, 5 Mbit/s, MP4 H.264. Si elle échoue ou si la vidéo est déjà légère (H.264, ≤ 1080p, ≤ 6,5 Mbit/s), l'originale est envoyée. Réglages comparables avec [outils/test-compression-video.html](outils/test-compression-video.html) (préréglage « Recommandée »).
+- Fichiers : `assignmentVideos/<club>/<athlète>/<attribution>/<vidéo>`. L'attribution garde `videos` = `[{ id, path, size, contentType, uploadedAt }]` et `videoComments` = `{ <id vidéo>: { text, authorId, authorName, at } }` (écrits par les coachs seulement). Toujours lire via `getAssignmentVideos` (filtre les identifiants et chemins anormaux : la liste est écrite par l'athlète).
+- Effacement après 30 jours par une règle « cycle de vie » du bucket (pas de code) ; l'appli affiche « vidéo supprimée » passé ce délai (`isVideoExpired`).
+- Accès aux fichiers : le Worker (routes `/video-upload-url`, `/video-url`, `/video-delete`) lit la séance avec le jeton de l'utilisateur (donc les règles Firestore s'appliquent), puis donne des liens signés valables quelques heures. Le fichier va directement du téléphone à R2 (`putVideoFile`). Le chemin est recalculé par le Worker, jamais repris de la liste. Envoi réservé à l'athlète et à ses parents liés (`users/<athlète>/linkedParents/<uid>`).
+- Les clés R2 (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) restent uniquement dans les secrets du Worker Cloudflare.
 
 ## Contenu des blocs
 - `description` = texte brut (aperçus, anciennes versions) ; `descriptionHtml` = texte mis en forme, **toujours** affiché via `renderBlockContent` / `sanitizeRichText` (jamais directement en `innerHTML`).
@@ -66,6 +75,7 @@ Rôles dans un club, du plus bas au plus haut : `athlete` < `initiateur` < `coac
 
 ## Outils installés
 - **Playwright** (déclaré dans [.mcp.json](.mcp.json)) : ouvrir l'appli dans un vrai navigateur, cliquer, faire des captures, notamment en taille téléphone.
+- **Cloudflare** (déclaré dans [.mcp.json](.mcp.json), connexion par `/mcp`) : consulter et régler le Worker et R2 directement. Ne jamais lire ni écrire les secrets du Worker (clés R2, clé VAPID) : c'est le porteur du projet qui les saisit dans le tableau de bord.
 - **Skill `web-design-guidelines`** (Vercel) : checklist d'interface et d'accessibilité. L'appli est en français : ignorer ses règles de rédaction propres à l'anglais (Title Case, guillemets anglais).
 
 ## Vérifier avant de dire « c'est fini »

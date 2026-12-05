@@ -8,6 +8,14 @@
  *   /notify-session-done   { assignmentId }          (athlète) séance validée     -> coachs qui suivent
  *                                                     l'athlète (cloche) : « plus de séance à faire »
  *                                                     et « ressenti d'effort élevé » (3 des 6 dernières à 8+)
+ *   /notify-video-added    { assignmentId, videoId } (athlète) vidéo envoyée      -> coach qui a attribué la séance
+ *   /notify-video-comment  { assignmentId, videoId } (coach)   vidéo commentée    -> athlète
+ *
+ * Vidéos (stockées dans Cloudflare R2) : le Worker vérifie les droits puis donne des liens signés,
+ * valables quelques heures. Le fichier va directement du téléphone à R2, sans passer par le Worker.
+ *   /video-upload-url      { assignmentId, size }       (athlète ou parent lié) -> { videoId, uploadUrl }
+ *   /video-url             { assignmentId, videoIds }   (qui peut lire la séance) -> { urls: { id: lien } }
+ *   /video-delete          { assignmentId, videoIds }   (qui peut supprimer la séance) -> { deleted }
  *
  * Sécurité :
  *   - Le jeton Firebase de l'utilisateur est réutilisé pour lire Firestore : les règles de sécurité
@@ -22,6 +30,9 @@
  *   VAPID_PUBLIC_KEY     (texte)   clé publique (format base64url)
  *   VAPID_PRIVATE_JWK    (secret)  clé privée (format JSON / JWK)
  *   VAPID_SUBJECT        (texte)   contact de l'expéditeur, ex. mailto:contact@monclub.fr
+ *   R2_S3_URL            (texte)   adresse « S3 API » du bucket, ex. https://<compte>.eu.r2.cloudflarestorage.com/<bucket>
+ *   R2_ACCESS_KEY_ID     (secret)  identifiant de la clé d'accès R2 (« Access Key ID »)
+ *   R2_SECRET_ACCESS_KEY (secret)  clé secrète R2 (« Secret Access Key »)
  */
 
 const MAX_ASSIGNMENTS_PER_CALL = 50;
@@ -33,11 +44,20 @@ const HIGH_RPE_WINDOW = 6;
 const HIGH_RPE_MIN_COUNT = 3;
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const encoder = new TextEncoder();
+const VIDEO_MAX_PER_SESSION = 3;
+const VIDEO_MAX_BYTES = 500 * 1024 * 1024;
+const VIDEO_UPLOAD_URL_SECONDS = 2 * 60 * 60;
+const VIDEO_READ_URL_SECONDS = 6 * 60 * 60;
 
 const ROUTES = {
     '/notify-assignments': handleNotifyAssignments,
     '/notify-message': handleNotifyMessage,
-    '/notify-session-done': handleNotifySessionDone
+    '/notify-session-done': handleNotifySessionDone,
+    '/notify-video-added': handleNotifyVideoAdded,
+    '/notify-video-comment': handleNotifyVideoComment,
+    '/video-upload-url': handleVideoUploadUrl,
+    '/video-url': handleVideoUrl,
+    '/video-delete': handleVideoDelete
 };
 
 export default {
@@ -59,8 +79,9 @@ export default {
             const uid = getTokenUid(token, env);
             const body = await readJsonBody(request);
             const stats = createStats();
-            await handler({ env, token, uid, body, stats });
-            return json(finishStats(stats, env, new URL(request.url).pathname), 200, cors);
+            // Les routes vidéo renvoient leur réponse ; les notifications renvoient le bilan des envois
+            const result = await handler({ env, token, uid, body, stats });
+            return json(result || finishStats(stats, env, new URL(request.url).pathname), 200, cors);
         } catch(error) {
             const status = error.status || 500;
             if(status === 500) console.error(error);
@@ -205,6 +226,130 @@ async function handleNotifySessionDone({ env, token, uid, body, stats }) {
     for(const coachId of coachIds) {
         for(const payload of payloads) await sendToUser(env, token, coachId, payload, stats);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Vidéos : envoyée par l'athlète (-> coach qui a attribué la séance), commentée par un coach (-> athlète)
+// ---------------------------------------------------------------------------
+
+async function handleNotifyVideoAdded({ env, token, uid, body, stats }) {
+    if(!isValidId(body.assignmentId) || !isValidId(body.videoId)) throw httpError(400, 'Vidéo invalide.');
+    // Lecture avec les droits de l'appelant : seuls l'athlète, ses parents et les coachs du club y arrivent
+    const assignment = await getFirestoreDoc(env, token, `assignments/${body.assignmentId}`);
+    const video = assignment && Array.isArray(assignment.videos)
+        ? assignment.videos.find(item => item && item.id === body.videoId)
+        : null;
+    const isValid = video &&
+        typeof video.uploadedAt === 'number' &&
+        Math.abs(Date.now() - video.uploadedAt) <= MAX_EVENT_AGE_MS &&
+        isValidId(assignment.assignerId) &&
+        assignment.assignerId !== uid;
+    if(!isValid) {
+        stats.skipped++;
+        console.warn(`Vidéo ${body.videoId} ignorée : introuvable, trop ancienne ou envoyée par le coach lui-même`);
+        return;
+    }
+    const athlete = isValidId(assignment.athleteId) ? await getFirestoreDoc(env, token, `users/${assignment.athleteId}`) : null;
+    await sendToUser(env, token, assignment.assignerId, {
+        type: 'athlete_video',
+        athleteId: assignment.athleteId,
+        athleteName: String((athlete && athlete.username) || 'Un athlète').slice(0, 60),
+        sessionName: String((assignment.sessionSnapshot && assignment.sessionSnapshot.name) || '').slice(0, 120),
+        url: './index.html'
+    }, stats);
+}
+
+async function handleNotifyVideoComment({ env, token, uid, body, stats }) {
+    if(!isValidId(body.assignmentId) || !isValidId(body.videoId)) throw httpError(400, 'Commentaire invalide.');
+    const assignment = await getFirestoreDoc(env, token, `assignments/${body.assignmentId}`);
+    const comment = assignment && assignment.videoComments && assignment.videoComments[body.videoId];
+    const isValid = comment &&
+        comment.authorId === uid &&
+        typeof comment.at === 'number' &&
+        Math.abs(Date.now() - comment.at) <= MAX_EVENT_AGE_MS &&
+        isValidId(assignment.athleteId) &&
+        assignment.athleteId !== uid;
+    if(!isValid) {
+        stats.skipped++;
+        console.warn(`Commentaire ${body.videoId} ignoré : introuvable, autre auteur ou trop ancien`);
+        return;
+    }
+    await sendToUser(env, token, assignment.athleteId, {
+        type: 'video_comment',
+        coachName: String(comment.authorName || 'Ton coach').slice(0, 60),
+        sessionName: String((assignment.sessionSnapshot && assignment.sessionSnapshot.name) || '').slice(0, 120),
+        url: './index.html'
+    }, stats);
+}
+
+// ---------------------------------------------------------------------------
+// Fichiers vidéo dans Cloudflare R2 : <bucket>/assignmentVideos/<club>/<athlète>/<attribution>/<vidéo>
+// Le chemin est toujours recalculé ici à partir de la séance, jamais repris de la liste écrite par l'athlète.
+// ---------------------------------------------------------------------------
+
+// Lit la séance avec les droits de l'appelant : les règles Firestore décident qui y a accès
+// (l'athlète, ses parents liés, les coachs du club). Séance illisible = refus.
+async function getVideoAssignment(env, token, assignmentId) {
+    getR2Bucket(env); // stockage mal configuré : on s'arrête tout de suite avec un message clair
+    if(!isValidId(assignmentId)) throw httpError(400, 'Séance invalide.');
+    const assignment = await getFirestoreDoc(env, token, `assignments/${assignmentId}`);
+    if(!assignment || !isValidId(assignment.clubId) || !isValidId(assignment.athleteId)) {
+        throw httpError(403, 'Accès refusé à cette séance.');
+    }
+    assignment.id = assignmentId;
+    return assignment;
+}
+
+function getVideoKey(assignment, videoId) {
+    return `assignmentVideos/${assignment.clubId}/${assignment.athleteId}/${assignment.id}/${videoId}`;
+}
+
+function getRequestedVideoIds(body) {
+    const ids = Array.isArray(body.videoIds) ? body.videoIds : [];
+    if(ids.length === 0 || ids.length > VIDEO_MAX_PER_SESSION || !ids.every(isValidId)) throw httpError(400, 'Vidéos invalides.');
+    return [...new Set(ids)];
+}
+
+// Envoi : réservé à l'athlète et à ses parents liés, 3 vidéos maximum par séance.
+// La taille annoncée n'est pas imposée par le lien ; R2 efface de toute façon chaque fichier au bout de 30 jours.
+async function handleVideoUploadUrl({ env, token, uid, body }) {
+    const assignment = await getVideoAssignment(env, token, body.assignmentId);
+    const isAthleteSide = assignment.athleteId === uid ||
+        Boolean(await getFirestoreDoc(env, token, `users/${assignment.athleteId}/linkedParents/${uid}`));
+    if(!isAthleteSide) throw httpError(403, "Seuls l'athlète et ses parents peuvent envoyer une vidéo.");
+    const size = Number(body.size);
+    if(!Number.isFinite(size) || size <= 0 || size > VIDEO_MAX_BYTES) throw httpError(400, 'Vidéo trop lourde.');
+    const videoCount = Array.isArray(assignment.videos) ? assignment.videos.length : 0;
+    if(videoCount >= VIDEO_MAX_PER_SESSION) throw httpError(400, `${VIDEO_MAX_PER_SESSION} vidéos maximum par séance.`);
+    const videoId = createRandomId(20);
+    const uploadUrl = await presignR2Url(env, 'PUT', getVideoKey(assignment, videoId), VIDEO_UPLOAD_URL_SECONDS);
+    return { videoId, uploadUrl };
+}
+
+// Lecture : tous ceux qui peuvent lire la séance, pour les vidéos encore dans sa liste
+async function handleVideoUrl({ env, token, body }) {
+    const assignment = await getVideoAssignment(env, token, body.assignmentId);
+    const listed = new Set((Array.isArray(assignment.videos) ? assignment.videos : []).map(video => video && video.id));
+    const urls = {};
+    for(const videoId of getRequestedVideoIds(body)) {
+        if(listed.has(videoId)) {
+            urls[videoId] = await presignR2Url(env, 'GET', getVideoKey(assignment, videoId), VIDEO_READ_URL_SECONDS);
+        }
+    }
+    return { urls };
+}
+
+// Suppression : les règles Firestore donnent la lecture d'une séance aux mêmes personnes que sa suppression
+async function handleVideoDelete({ env, token, body }) {
+    const assignment = await getVideoAssignment(env, token, body.assignmentId);
+    let deleted = 0;
+    for(const videoId of getRequestedVideoIds(body)) {
+        const url = await presignR2Url(env, 'DELETE', getVideoKey(assignment, videoId), 60);
+        const response = await fetch(url, { method: 'DELETE' });
+        if(response.ok || response.status === 404) deleted++;
+        else console.warn(`Vidéo ${videoId} non supprimée : R2 ${response.status} ${await response.text()}`);
+    }
+    return { deleted };
 }
 
 // ---------------------------------------------------------------------------
@@ -483,6 +628,58 @@ function bytesToBase64Url(bytes) {
     let binary = '';
     for(const byte of new Uint8Array(bytes)) binary += String.fromCharCode(byte);
     return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// Adresse du bucket R2, ex. https://<compte>.eu.r2.cloudflarestorage.com/<bucket>
+function getR2Bucket(env) {
+    let base = null;
+    try { base = new URL(env.R2_S3_URL); } catch { base = null; }
+    if(!base || base.protocol !== 'https:' || !/^\/[a-z0-9-]{3,63}\/?$/.test(base.pathname) ||
+       !env.R2_ACCESS_KEY_ID || !env.R2_SECRET_ACCESS_KEY) {
+        console.error('R2 mal configuré : vérifier R2_S3_URL (https://<compte>.r2.cloudflarestorage.com/<bucket>), R2_ACCESS_KEY_ID et R2_SECRET_ACCESS_KEY');
+        throw httpError(503, "Le stockage des vidéos n'est pas encore configuré.");
+    }
+    return { origin: base.origin, host: base.host, path: base.pathname.replace(/\/+$/, '') };
+}
+
+// Lien signé « AWS Signature V4 » (format S3, compris par R2), valable `expiresSeconds` secondes.
+// Seul l'en-tête « host » est signé : le navigateur peut envoyer ou lire le fichier sans autre réglage.
+async function presignR2Url(env, method, key, expiresSeconds) {
+    const bucket = getR2Bucket(env);
+    const path = `${bucket.path}/${key}`; // clé faite de lettres, chiffres, « _ », « - » et « / » : rien à encoder
+    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const day = amzDate.slice(0, 8);
+    const scope = `${day}/auto/s3/aws4_request`;
+    const query = [
+        ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
+        ['X-Amz-Credential', `${env.R2_ACCESS_KEY_ID}/${scope}`],
+        ['X-Amz-Date', amzDate],
+        ['X-Amz-Expires', String(expiresSeconds)],
+        ['X-Amz-SignedHeaders', 'host']
+    ].map(([name, value]) => `${encodeRfc3986(name)}=${encodeRfc3986(value)}`).join('&');
+    const canonicalRequest = [method, path, query, `host:${bucket.host}\n`, 'host', 'UNSIGNED-PAYLOAD'].join('\n');
+    const stringToSign = [
+        'AWS4-HMAC-SHA256', amzDate, scope,
+        bytesToHex(await crypto.subtle.digest('SHA-256', encoder.encode(canonicalRequest)))
+    ].join('\n');
+    let signingKey = encoder.encode(`AWS4${env.R2_SECRET_ACCESS_KEY}`);
+    for(const part of [day, 'auto', 's3', 'aws4_request']) signingKey = await hmacSha256(signingKey, encoder.encode(part));
+    const signature = bytesToHex(await hmacSha256(signingKey, encoder.encode(stringToSign)));
+    return `${bucket.origin}${path}?${query}&X-Amz-Signature=${signature}`;
+}
+
+function encodeRfc3986(value) {
+    return encodeURIComponent(value).replace(/[!'()*]/g, char => '%' + char.charCodeAt(0).toString(16).toUpperCase());
+}
+
+function bytesToHex(bytes) {
+    return [...new Uint8Array(bytes)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+// Identifiant aléatoire impossible à deviner (lettres et chiffres)
+function createRandomId(length) {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    return [...crypto.getRandomValues(new Uint8Array(length))].map(byte => alphabet[byte % alphabet.length]).join('');
 }
 
 function buildCorsHeaders(request, env) {

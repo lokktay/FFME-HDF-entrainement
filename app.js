@@ -155,7 +155,8 @@ const UI_ICON_PATHS = {
     expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/>',
     sort: '<path d="M3 6h18M6 12h12M10 18h4"/>',
-    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8M12 17v.01"/>'
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8M12 17v.01"/>',
+    video: '<rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/>'
 };
 function uiIcon(name, extraClass = '') {
     const paths = UI_ICON_PATHS[name];
@@ -2610,6 +2611,13 @@ function closeModal(id) {
         document.body.classList.remove('session-view-open');
         resetTimer();
         setChronoAvailable(false);
+        // Une vidéo en cours de lecture ne doit pas continuer en fond (le son resterait audible)
+        document.querySelectorAll('#modal-view-session video').forEach(player => player.pause());
+        // Réponses du coach lues : l'accueil retire le rappel
+        if(videoCommentsSeenChanged) {
+            videoCommentsSeenChanged = false;
+            refreshCurrentTab();
+        }
     }
 }
 
@@ -2636,6 +2644,16 @@ async function pushNotification(text) {
 // À chaque mise en ligne qui change quelque chose pour les utilisateurs : ajouter une entrée EN TÊTE de PATCH_NOTES
 // (id unique et croissant, ex. '2026-12-05'). Types : 'added' (ajout), 'changed' (modification), 'removed' (retrait).
 const PATCH_NOTES = [
+    {
+        id: '2026-12-04',
+        date: '4 décembre 2026',
+        title: 'Vidéos pour votre coach',
+        changes: [
+            { type: 'added', text: "Dans le bilan d'une séance, ajoutez jusqu'à 3 vidéos pour votre coach. Elles sont allégées automatiquement avant l'envoi et gardées 30 jours." },
+            { type: 'added', text: "Les coachs regardent les vidéos dans le bilan de l'athlète et répondent par un commentaire sous chacune." },
+            { type: 'added', text: "Accueil : les vidéos à regarder pour les coachs, et les réponses du coach pour les athlètes." }
+        ]
+    },
     {
         id: '2026-11-28',
         date: '28 novembre 2026',
@@ -4790,6 +4808,7 @@ async function renderCoachAthleteHistory() {
                     <div class="card-header">
                         <span class="card-category">${isDone ? `RPE Moyen : ${assignment.avgRpe ? assignment.avgRpe.toFixed(1) : '-'}` : 'En cours'}</span>
                         <div class="coach-session-card-status">
+                            ${renderVideoBadge(assignment)}
                             ${isDone ? '<span class="status-badge status-done">Terminée</span>' : '<span class="status-badge status-alert">À réaliser</span>'}
                             ${canView ? '' : '<span class="session-access-lock" title="Détail non accessible" aria-label="Détail non accessible">' + uiIcon('lock') + '</span>'}
                             ${deleteButton}
@@ -4877,6 +4896,7 @@ async function viewSessionReadonly(assId) {
     document.getElementById('ro-val-diff').textContent = a.difficulte || '-';
     document.getElementById('ro-val-fatigue').textContent = a.fatigue || '-';
     document.getElementById('ro-val-note').textContent = a.annotation || 'Aucune note renseignée.';
+    renderCoachSessionVideos(a);
     openModal('modal-view-session');
 }
 
@@ -5129,9 +5149,22 @@ function renderHomeAthlete() {
             <div class="home-row-main"><strong>${escapeHtml(nextCourse.view.courseName || 'Cours')}</strong><span>Prochain cours · ${escapeHtml(formatHomeDay(nextCourse.date))}${nextCourse.view.startTime ? ' · ' + escapeHtml(nextCourse.view.startTime) : ''}</span></div>
         </section>` : '';
 
+    // Réponses du coach à mes vidéos, pas encore lues sur cet appareil
+    const answered = myAss.filter(hasUnseenVideoComment);
+    const answersCard = answered.length ? `<section class="home-section">
+            <div class="home-section-head"><h3>Réponse de votre coach</h3></div>
+            <div class="home-list">${answered.slice(0, 3).map(a => {
+                const session = getAssignmentSession(a);
+                return `<button type="button" class="home-row-card home-row-link" onclick="openSessionAthlete('${escapeHtml(a.id)}')">
+                    <span class="home-row-main"><strong>${escapeHtml((session && session.name) || 'Séance')}</strong><span>Votre coach a commenté votre vidéo.</span></span>
+                    <span class="home-row-chevron" aria-hidden="true">›</span>
+                </button>`;
+            }).join('')}</div>
+        </section>` : '';
+
     const week = renderHomeWeekPlan(done);
 
-    document.getElementById('home-athlete-summary').innerHTML = getHomeGreeting() + hero + courseCard + week;
+    document.getElementById('home-athlete-summary').innerHTML = getHomeGreeting() + hero + answersCard + courseCard + week;
     renderAthleteSessionLists(todo.filter(a => a !== next), done);
 }
 
@@ -5145,7 +5178,7 @@ function renderAthleteSessionLists(todo, done) {
             if(c) assignerStr = `<span style="font-size:0.75rem; background:var(--surface-subtle); color:var(--text-muted); padding:2px 6px; border-radius:4px; margin-left:8px;">Attribué par ${escapeHtml(c.username)}</span>`;
         }
         const deleteTitle = a.isDone ? "Supprimer de l'historique" : "Supprimer de mes séances";
-        return `<div class="card interactive" onclick="openSessionAthlete('${escapeHtml(a.id)}')"><div class="card-header" style="align-items:center;"><span class="card-category">Entraînement</span><div style="display:flex; align-items:center; gap:0.5rem; margin-left:auto;">${a.isDone ? '<span class="status-badge status-done">' + uiIcon('check') + ' Fait</span>' : ''}<button class="btn-icon" style="color:var(--danger); padding:2px;" title="${deleteTitle}" onclick="event.stopPropagation(); deleteAssignment('${escapeHtml(a.id)}')">${uiIcon('trash')}</button></div></div><div class="card-title">${escapeHtml(s.name)}</div><p style="font-size:0.95rem; color:var(--text-muted); margin:0;">${blockCount} exercices ${assignerStr}</p></div>`;
+        return `<div class="card interactive" onclick="openSessionAthlete('${escapeHtml(a.id)}')"><div class="card-header" style="align-items:center;"><span class="card-category">Entraînement</span><div style="display:flex; align-items:center; gap:0.5rem; margin-left:auto;">${renderVideoBadge(a)}${a.isDone ? '<span class="status-badge status-done">' + uiIcon('check') + ' Fait</span>' : ''}<button class="btn-icon" style="color:var(--danger); padding:2px;" title="${deleteTitle}" onclick="event.stopPropagation(); deleteAssignment('${escapeHtml(a.id)}')">${uiIcon('trash')}</button></div></div><div class="card-title">${escapeHtml(s.name)}</div><p style="font-size:0.95rem; color:var(--text-muted); margin:0;">${blockCount} exercices ${assignerStr}</p></div>`;
     };
     
     const todoGrid = document.getElementById('classic-sessions-grid');
@@ -5166,15 +5199,31 @@ function renderHomeCoach() {
     const today = schoolToday();
     const parts = [getHomeGreeting()];
 
-    // 1. À traiter : ce qui attend une réponse du coach (demandes de rôle)
+    // 1. À traiter : ce qui attend une réponse du coach (demandes de rôle, vidéos des athlètes)
     const roleRequests = isClubManager() ? clubRoleRequests.filter(request => request.status === 'pending') : [];
-    if(roleRequests.length) {
-        parts.push(`<section class="home-section">
-            <div class="home-section-head"><h3>À traiter</h3></div>
-            <button type="button" class="home-row-card home-row-link" onclick="openNotificationCenter('activity')">
+    // Vidéos envoyées pour les séances que j'ai attribuées, pas encore commentées (les plus récentes d'abord)
+    const lastVideoAt = a => Math.max(0, ...getVideosAwaitingComment(a).map(video => Number(video.uploadedAt) || 0));
+    const videoAssignments = coach
+        ? clubAssignments.filter(a => a.assignerId === me && getVideosAwaitingComment(a).length).sort((a, b) => lastVideoAt(b) - lastVideoAt(a))
+        : [];
+    if(roleRequests.length || videoAssignments.length) {
+        const roleRow = roleRequests.length ? `<button type="button" class="home-row-card home-row-link" onclick="openNotificationCenter('activity')">
                 <span class="home-row-main"><strong>${roleRequests.length} demande${roleRequests.length > 1 ? 's' : ''} de rôle en attente</strong><span>Un membre souhaite devenir encadrant : acceptez ou refusez.</span></span>
                 <span class="home-row-chevron" aria-hidden="true">›</span>
-            </button>
+            </button>` : '';
+        const videoRows = videoAssignments.slice(0, 4).map(a => {
+            const athlete = clubMembers.find(member => member.id === a.athleteId);
+            const session = a.sessionSnapshot || clubSessions.find(item => item.id === a.sessionId);
+            const count = getVideosAwaitingComment(a).length;
+            return `<button type="button" class="home-row-card home-row-link" onclick="viewSessionReadonly('${escapeHtml(a.id)}')">
+                <span class="home-row-main"><strong>${escapeHtml((athlete && athlete.username) || 'Athlète')} · ${escapeHtml((session && session.name) || 'Séance')}</strong><span>${count} vidéo${count > 1 ? 's' : ''} à regarder · ${escapeHtml(formatHomeAgo(lastVideoAt(a)))}</span></span>
+                <span class="home-row-chevron" aria-hidden="true">›</span>
+            </button>`;
+        }).join('');
+        parts.push(`<section class="home-section">
+            <div class="home-section-head"><h3>À traiter</h3>${videoAssignments.length > 4 ? `<span>${videoAssignments.length} séances avec vidéos</span>` : ''}</div>
+            ${videoAssignments.length ? '<p class="home-hint">Vos athlètes attendent votre avis : regardez leurs vidéos et répondez sous chacune.</p>' : ''}
+            <div class="home-list">${roleRow}${videoRows}</div>
         </section>`);
     }
 
@@ -5378,6 +5427,9 @@ async function deleteAssignment(assId, fromCoachHistory = false) {
             : "Supprimer cette séance de votre liste ?";
     if(!await showAppConfirm(confirmation)) return;
     try {
+        // Ses vidéos partent avec elle : on les efface tant que la séance existe (le Worker la lit pour vérifier
+        // les droits). En cas d'échec, le stockage les efface de toute façon au bout de 30 jours.
+        await deleteVideoFiles(assignment, getAssignmentVideos(assignment).map(video => video.id));
         const remainingAssignments = clubAssignments.some(item =>
             item.id !== assId &&
             item.sessionId === assignment.sessionId &&
@@ -5436,7 +5488,8 @@ function openSessionAthlete(assId) {
     sessionStepOpen = a.isDone ? -1 : 0;
     sessionPendingRestIndex = -1;
     renderSessionSteps(a);
-    
+    renderSessionVideos();
+
     const btn = document.getElementById('btn-validate-session');
     if (btn) {
         btn.textContent = a.isDone ? "Mettre à jour mon retour" : "Marquer la séance comme terminée";
@@ -5623,6 +5676,349 @@ document.getElementById('btn-validate-session').onclick = async function() {
         alert("Impossible d'enregistrer le bilan de séance : " + error.message);
     }
 };
+
+// --- VIDÉOS DE L'ATHLÈTE POUR SON COACH ---
+// Fichiers dans Cloudflare R2 : assignmentVideos/<club>/<athlète>/<attribution>/<vidéo>. Le Worker des notifications
+// vérifie les droits (en lisant la séance avec le compte connecté) puis donne des liens signés pour envoyer,
+// lire ou effacer un fichier (voir VIDEOS_SETUP.md). Le fichier va directement du téléphone à R2.
+// L'attribution garde la liste (`videos`) et le commentaire du coach sur chaque vidéo (`videoComments`).
+// Le stockage efface les fichiers au bout de 30 jours (règle « cycle de vie ») :
+// passé ce délai, l'appli affiche « vidéo supprimée » sans essayer de la charger.
+const VIDEO_MAX_PER_SESSION = 3;
+const VIDEO_MAX_BYTES = 500 * 1024 * 1024; // même limite dans le Worker
+const VIDEO_KEEP_DAYS = 30;
+let videoUpload = null; // envoi en cours : { assignmentId, ratio, step: 'prepare' (compression) | 'send' } (un seul à la fois)
+let videoCommentsSeenChanged = false;
+
+// La liste est écrite par l'athlète : on n'accepte que des identifiants simples et le chemin attendu
+// (l'identifiant est réutilisé dans les boutons de la page, il ne doit rien contenir d'autre).
+const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+function getVideoPath(assignment, videoId) {
+    return `assignmentVideos/${assignment.clubId}/${assignment.athleteId}/${assignment.id}/${videoId}`;
+}
+function getAssignmentVideos(assignment) {
+    return Array.isArray(assignment && assignment.videos)
+        ? assignment.videos.filter(video => video && VIDEO_ID_PATTERN.test(video.id) && video.path === getVideoPath(assignment, video.id))
+        : [];
+}
+function isVideoExpired(video) {
+    return Date.now() - (Number(video.uploadedAt) || 0) > VIDEO_KEEP_DAYS * HOME_DAY_MS;
+}
+function getVideoComment(assignment, videoId) {
+    const comment = assignment && assignment.videoComments && assignment.videoComments[videoId];
+    return comment && typeof comment.text === 'string' && comment.text.trim() ? comment : null;
+}
+// Vidéos encore visibles et sans réponse : ce que le coach doit regarder
+function getVideosAwaitingComment(assignment) {
+    return getAssignmentVideos(assignment).filter(video => !isVideoExpired(video) && !getVideoComment(assignment, video.id));
+}
+function formatVideoDate(timestamp) {
+    return new Date(Number(timestamp) || Date.now()).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
+}
+function renderVideoBadge(assignment) {
+    const count = getAssignmentVideos(assignment).filter(video => !isVideoExpired(video)).length;
+    return count ? `<span class="video-badge" title="${count} vidéo${count > 1 ? 's' : ''}">${uiIcon('video')}${count}<span class="sr-only"> vidéo${count > 1 ? 's' : ''}</span></span>` : '';
+}
+function renderVideoMedia(video) {
+    if(isVideoExpired(video)) return `<p class="video-item-missing">Vidéo supprimée automatiquement après ${VIDEO_KEEP_DAYS} jours.</p>`;
+    return `<video class="video-item-player" controls playsinline preload="metadata" data-video-id="${escapeHtml(video.id)}"></video>`;
+}
+function renderVideoComment(comment) {
+    return `<div class="video-comment">
+            <span class="video-comment-author">${escapeHtml(comment.authorName || 'Coach')} · ${escapeHtml(formatVideoDate(comment.at))}</span>
+            <p>${escapeHtml(comment.text)}</p>
+        </div>`;
+}
+// Appel au Worker qui garde les vidéos : renvoie sa réponse, ou une erreur avec un message lisible
+async function callVideoWorker(path, body) {
+    if(!PUSH_CONFIG.workerUrl || !auth.currentUser) throw new Error('service vidéo indisponible.');
+    const token = await auth.currentUser.getIdToken();
+    const response = await fetch(PUSH_CONFIG.workerUrl.replace(/\/+$/, '') + path, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body)
+    });
+    const data = await response.json().catch(() => ({}));
+    if(!response.ok) throw new Error(data.error || `service vidéo indisponible (erreur ${response.status}).`);
+    return data;
+}
+
+// Les lecteurs reçoivent leur adresse après coup : le Worker vérifie d'abord que l'on a le droit de voir la séance,
+// puis donne des liens de lecture valables quelques heures.
+async function loadVideoPlayers(container, assignment) {
+    const players = [...container.querySelectorAll('video[data-video-id]')];
+    if(players.length === 0) return;
+    const showMissing = player => {
+        const box = player.closest('.video-item-media');
+        if(box) box.innerHTML = '<p class="video-item-missing">Vidéo indisponible (supprimée ou expirée).</p>';
+    };
+    let urls = {};
+    try {
+        const data = await callVideoWorker('/video-url', { assignmentId: assignment.id, videoIds: players.map(player => player.dataset.videoId) });
+        urls = data.urls || {};
+    } catch(error) {
+        console.warn('Vidéos indisponibles :', error);
+    }
+    players.forEach(player => {
+        const url = urls[player.dataset.videoId];
+        if(!url) return showMissing(player);
+        player.addEventListener('error', () => showMissing(player), { once: true });
+        player.src = url;
+    });
+}
+
+// Réponses du coach déjà lues, par séance (sur cet appareil) : { attribution: date du dernier commentaire vu }
+function getVideoCommentsSeen() {
+    try { return JSON.parse(localStorage.getItem(getNotificationSeenKey('video-comments')) || '{}') || {}; } catch(error) { return {}; }
+}
+function getLatestVideoCommentAt(assignment) {
+    return Math.max(0, ...getAssignmentVideos(assignment).map(video => {
+        const comment = getVideoComment(assignment, video.id);
+        return comment ? Number(comment.at) || 0 : 0;
+    }));
+}
+function hasUnseenVideoComment(assignment) {
+    const latest = getLatestVideoCommentAt(assignment);
+    return latest > 0 && latest > (Number(getVideoCommentsSeen()[assignment.id]) || 0);
+}
+function markVideoCommentsSeen(assignment) {
+    if(!hasUnseenVideoComment(assignment)) return;
+    const seen = getVideoCommentsSeen();
+    seen[assignment.id] = getLatestVideoCommentAt(assignment);
+    try { localStorage.setItem(getNotificationSeenKey('video-comments'), JSON.stringify(seen)); } catch(error) { /* stockage indisponible */ }
+    videoCommentsSeenChanged = true;
+}
+
+// Bilan de l'athlète : ses vidéos, la réponse du coach sous chacune, et le bouton d'ajout
+function renderSessionVideos() {
+    const list = document.getElementById('session-videos-list');
+    const assignment = clubAssignments.find(item => item.id === viewedAssignmentId);
+    if(!list || !assignment) return;
+    const videos = getAssignmentVideos(assignment);
+    list.innerHTML = videos.map((video, index) => {
+        const comment = getVideoComment(assignment, video.id);
+        return `<article class="video-item">
+            <div class="video-item-head">
+                <div><strong>Vidéo ${index + 1}</strong><span>Envoyée le ${escapeHtml(formatVideoDate(video.uploadedAt))}</span></div>
+                <button type="button" class="btn-icon video-item-delete" title="Supprimer cette vidéo" aria-label="Supprimer la vidéo ${index + 1}" onclick="deleteSessionVideo('${escapeHtml(video.id)}')">${uiIcon('trash')}</button>
+            </div>
+            <div class="video-item-media">${renderVideoMedia(video)}</div>
+            ${comment ? renderVideoComment(comment) : '<p class="video-item-waiting">Ton coach n’a pas encore répondu.</p>'}
+        </article>`;
+    }).join('');
+    document.getElementById('session-videos-count').textContent = videos.length ? `${videos.length}/${VIDEO_MAX_PER_SESSION}` : '';
+    const uploadingHere = Boolean(videoUpload && videoUpload.assignmentId === assignment.id);
+    document.getElementById('session-video-add').hidden = Boolean(videoUpload) || videos.length >= VIDEO_MAX_PER_SESSION;
+    document.getElementById('session-video-progress').hidden = !uploadingHere;
+    if(uploadingHere) setVideoUploadProgress(videoUpload.ratio);
+    loadVideoPlayers(list, assignment);
+    markVideoCommentsSeen(assignment);
+}
+
+function setVideoUploadProgress(ratio) {
+    if(videoUpload) videoUpload.ratio = ratio;
+    if(!videoUpload || videoUpload.assignmentId !== viewedAssignmentId) return;
+    const percent = Math.round((ratio || 0) * 100);
+    const step = videoUpload.step === 'prepare' ? 'Préparation' : 'Envoi';
+    document.getElementById('session-video-progress-fill').style.width = percent + '%';
+    document.getElementById('session-video-progress-label').textContent = `${step} de la vidéo… ${percent} % (garde l'appli ouverte)`;
+}
+
+// Compression sur le téléphone avant l'envoi : 1080p maximum, 5 Mbit/s, format MP4 H.264 (lisible partout,
+// y compris les vidéos HEVC des iPhone). Une vidéo de 2 min passe d'environ 260 Mo à environ 75 Mo.
+// Bibliothèque Mediabunny (licence MPL-2.0), chargée seulement au premier envoi ; mêmes réglages que le
+// préréglage « Recommandée » de outils/test-compression-video.html.
+// Renvoie la vidéo compressée, ou null s'il vaut mieux envoyer l'originale (déjà légère, ou téléphone incapable).
+const VIDEO_COMPRESSION_LIBRARY = 'https://cdn.jsdelivr.net/npm/mediabunny@1.65.2/dist/bundles/mediabunny.min.mjs';
+const VIDEO_TARGET_BITRATE = 5000000;
+const VIDEO_TARGET_SHORT_SIDE = 1080;
+let mediabunnyLoading = null;
+
+async function compressVideo(file, onProgress) {
+    if(!('VideoEncoder' in window && 'VideoDecoder' in window)) return null;
+    if(!mediabunnyLoading) {
+        mediabunnyLoading = import(VIDEO_COMPRESSION_LIBRARY).catch(error => { mediabunnyLoading = null; throw error; });
+    }
+    const MB = await mediabunnyLoading;
+    const input = new MB.Input({ formats: MB.ALL_FORMATS, source: new MB.BlobSource(file) });
+    try {
+        const track = await input.getPrimaryVideoTrack();
+        if(!track || !(await track.canDecode())) return null;
+        const width = await track.getDisplayWidth();
+        const height = await track.getDisplayHeight();
+        const shortSide = Math.min(width, height);
+        const duration = await input.computeDuration();
+        // Déjà légère et lisible partout : inutile de la recompresser
+        const sourceBitrate = duration > 0 ? file.size * 8 / duration : Infinity;
+        if(shortSide <= VIDEO_TARGET_SHORT_SIDE && sourceBitrate <= VIDEO_TARGET_BITRATE * 1.3 && (await track.getCodec()) === 'avc') return null;
+
+        const quality = new MB.Quality({ bitrate: VIDEO_TARGET_BITRATE, bitrateMode: 'variable' });
+        const video = { codec: 'avc', quality, forceTranscode: true };
+        let outWidth = width;
+        let outHeight = height;
+        if(shortSide > VIDEO_TARGET_SHORT_SIDE) {
+            const scale = VIDEO_TARGET_SHORT_SIDE / shortSide;
+            outWidth = Math.round(width * scale / 2) * 2; // dimensions paires, exigées par l'encodeur
+            outHeight = Math.round(height * scale / 2) * 2;
+            Object.assign(video, { width: outWidth, height: outHeight, fit: 'fill' });
+        }
+        if(!(await MB.canEncodeVideo('avc', { width: outWidth, height: outHeight, quality }))) return null;
+        const output = new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: 'in-memory' }), target: new MB.BufferTarget() });
+        const conversion = await MB.Conversion.init({ input, output, tracks: 'primary', video });
+        // Image illisible par ce téléphone : on ne garde surtout pas une vidéo sans image
+        if(!conversion.isValid || conversion.discardedTracks.some(item => item.track.type === 'video')) return null;
+        conversion.onProgress = onProgress;
+        await conversion.execute();
+        const compressed = new Blob([output.target.buffer], { type: 'video/mp4' });
+        return compressed.size < file.size ? compressed : null;
+    } finally {
+        input.dispose();
+    }
+}
+
+// La vidéo part tout de suite (inutile de valider la séance) ; le coach qui a attribué la séance est prévenu.
+async function uploadSessionVideo(input) {
+    const file = input.files && input.files[0];
+    input.value = '';
+    const assignment = clubAssignments.find(item => item.id === viewedAssignmentId);
+    if(!file || !assignment || videoUpload) return;
+    if(!String(file.type || '').startsWith('video/')) return alert("Ce fichier n'est pas une vidéo.");
+    if(getAssignmentVideos(assignment).length >= VIDEO_MAX_PER_SESSION) {
+        return alert(`${VIDEO_MAX_PER_SESSION} vidéos maximum par séance : supprimes-en une pour en ajouter une autre.`);
+    }
+
+    videoUpload = { assignmentId: assignment.id, ratio: 0, step: 'prepare' };
+    renderSessionVideos();
+    try {
+        // 1. La vidéo est allégée sur le téléphone (sinon on envoie l'originale)
+        let upload = file;
+        try {
+            upload = (await compressVideo(file, setVideoUploadProgress)) || file;
+        } catch(error) {
+            console.warn("Compression impossible, envoi de la vidéo d'origine :", error);
+        }
+        if(upload.size > VIDEO_MAX_BYTES) {
+            throw new Error(`cette vidéo est trop lourde (${Math.round(upload.size / 1048576)} Mo, maximum ${VIDEO_MAX_BYTES / 1048576} Mo). Filme un passage plus court.`);
+        }
+        videoUpload.step = 'send';
+        setVideoUploadProgress(0);
+        // 2. Le Worker vérifie les droits et donne un lien d'envoi ; 3. le fichier part directement vers le stockage
+        const { videoId, uploadUrl } = await callVideoWorker('/video-upload-url', { assignmentId: assignment.id, size: upload.size });
+        if(!VIDEO_ID_PATTERN.test(String(videoId)) || !uploadUrl) throw new Error('réponse inattendue du service vidéo.');
+        await putVideoFile(uploadUrl, upload);
+        const video = { id: videoId, path: getVideoPath(assignment, videoId), size: upload.size, contentType: upload.type || file.type, uploadedAt: Date.now() };
+        try {
+            await db.collection('assignments').doc(assignment.id).update({
+                videos: firebase.firestore.FieldValue.arrayUnion(video)
+            });
+        } catch(error) {
+            deleteVideoFiles(assignment, [videoId]); // pas de fichier sans fiche
+            throw error;
+        }
+        assignment.videos = [...getAssignmentVideos(assignment), video];
+        callNotificationWorker('/notify-video-added', { assignmentId: assignment.id, videoId });
+    } catch(error) {
+        console.error("Erreur d'envoi de la vidéo:", error);
+        alert("Impossible d'envoyer la vidéo : " + error.message);
+    } finally {
+        videoUpload = null;
+        renderSessionVideos();
+    }
+}
+
+// Envoi du fichier vers le stockage avec le lien signé, en suivant la progression
+function putVideoFile(url, file) {
+    return new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open('PUT', url);
+        request.setRequestHeader('Content-Type', file.type);
+        request.upload.onprogress = event => {
+            if(event.lengthComputable) setVideoUploadProgress(event.loaded / event.total);
+        };
+        request.onload = () => (request.status >= 200 && request.status < 300)
+            ? resolve()
+            : reject(new Error(`le stockage a refusé le fichier (erreur ${request.status}).`));
+        request.onerror = () => reject(new Error('connexion interrompue. Réessaie avec une meilleure connexion (Wi-Fi).'));
+        request.send(file);
+    });
+}
+
+// Efface des fichiers vidéo du stockage. En cas d'échec, ils seront effacés de toute façon au bout de 30 jours.
+async function deleteVideoFiles(assignment, videoIds) {
+    if(!assignment || !videoIds.length) return;
+    try {
+        await callVideoWorker('/video-delete', { assignmentId: assignment.id, videoIds });
+    } catch(error) {
+        console.warn(`Fichiers vidéo non supprimés (ils le seront au bout de ${VIDEO_KEEP_DAYS} jours) :`, error);
+    }
+}
+
+async function deleteSessionVideo(videoId) {
+    const assignment = clubAssignments.find(item => item.id === viewedAssignmentId);
+    const video = getAssignmentVideos(assignment).find(item => item.id === videoId);
+    if(!video || !confirm('Supprimer cette vidéo ? Ton coach ne pourra plus la voir.')) return;
+    try {
+        const videos = getAssignmentVideos(assignment).filter(item => item.id !== videoId);
+        await db.collection('assignments').doc(assignment.id).update({ videos });
+        assignment.videos = videos;
+        deleteVideoFiles(assignment, [videoId]);
+        renderSessionVideos();
+    } catch(error) {
+        console.error('Erreur de suppression de la vidéo:', error);
+        alert('Impossible de supprimer la vidéo : ' + error.message);
+    }
+}
+
+// Bilan vu par le coach : les vidéos et, sous chacune, son commentaire (à écrire ou à modifier)
+function renderCoachSessionVideos(assignment) {
+    const box = document.getElementById('ro-videos');
+    if(!box) return;
+    const videos = getAssignmentVideos(assignment);
+    box.hidden = videos.length === 0;
+    box.innerHTML = videos.length ? `<h4 class="ro-videos-title">Vidéos de l'athlète</h4>` + videos.map((video, index) => {
+        const comment = getVideoComment(assignment, video.id);
+        const id = escapeHtml(video.id);
+        return `<article class="video-item">
+            <div class="video-item-head"><div><strong>Vidéo ${index + 1}</strong><span>Envoyée le ${escapeHtml(formatVideoDate(video.uploadedAt))}</span></div></div>
+            <div class="video-item-media">${renderVideoMedia(video)}</div>
+            ${comment ? renderVideoComment(comment) : ''}
+            ${comment ? `<button type="button" class="btn-text video-comment-edit" onclick="this.hidden = true; document.getElementById('video-comment-form-${id}').hidden = false;">Modifier le commentaire</button>` : ''}
+            <div class="video-comment-form" id="video-comment-form-${id}"${comment ? ' hidden' : ''}>
+                <label class="sr-only" for="video-comment-${id}">Commentaire sur la vidéo ${index + 1}</label>
+                <textarea id="video-comment-${id}" class="form-control video-comment-input" maxlength="2000" placeholder="Votre analyse : placement, gestuelle, conseils…">${comment ? escapeHtml(comment.text) : ''}</textarea>
+                <button type="button" class="btn-outline video-comment-send" onclick="saveVideoComment('${escapeHtml(assignment.id)}', '${id}', this)">${comment ? 'Enregistrer' : 'Envoyer le commentaire'}</button>
+            </div>
+        </article>`;
+    }).join('') : '';
+    loadVideoPlayers(box, assignment);
+}
+
+async function saveVideoComment(assignmentId, videoId, button) {
+    const assignment = clubAssignments.find(item => item.id === assignmentId);
+    const input = document.getElementById(`video-comment-${videoId}`);
+    if(!assignment || !input) return;
+    const text = input.value.trim().slice(0, 2000);
+    if(!text) return alert("Écrivez votre commentaire avant de l'envoyer.");
+    const comment = { text, authorId: auth.currentUser.uid, authorName: currentUser.username || '', at: Date.now() };
+    // On ne garde que les commentaires des vidéos encore présentes
+    const videoComments = {};
+    getAssignmentVideos(assignment).forEach(video => {
+        const existing = getVideoComment(assignment, video.id);
+        if(existing) videoComments[video.id] = existing;
+    });
+    videoComments[videoId] = comment;
+    button.disabled = true;
+    try {
+        await db.collection('assignments').doc(assignment.id).update({ videoComments });
+        assignment.videoComments = videoComments;
+        renderCoachSessionVideos(assignment);
+        callNotificationWorker('/notify-video-comment', { assignmentId: assignment.id, videoId });
+    } catch(error) {
+        button.disabled = false;
+        console.error("Erreur d'enregistrement du commentaire:", error);
+        alert("Impossible d'enregistrer le commentaire : " + error.message);
+    }
+}
 
 // --- NOTIFICATIONS PUSH ---
 const PUSH_SESSIONS_TAG = 'sessions-assigned';

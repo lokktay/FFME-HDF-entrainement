@@ -51,6 +51,8 @@ Dans le Worker, va dans **Settings**, puis **Variables and Secrets**, puis **Add
 | `VAPID_PRIVATE_JWK` | **Secret** | La clé privée de l'étape 1 (tout le texte entre `{` et `}`) |
 | `VAPID_SUBJECT` | Text | Une adresse de contact, ex. `mailto:contact@tonclub.fr` |
 
+Le Worker garde aussi l'accès aux vidéos des athlètes : 3 variables de plus (`R2_S3_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), expliquées dans [VIDEOS_SETUP.md](../VIDEOS_SETUP.md).
+
 Clique sur **Deploy** pour enregistrer.
 
 > `ALLOWED_ORIGINS` doit contenir l'adresse **exacte** depuis laquelle l'app est ouverte, sans `/` à la fin.

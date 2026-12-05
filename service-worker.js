@@ -1,5 +1,5 @@
 // À chaque mise en ligne : incrémenter ASSET_VERSION ici ET les « ?v=… » de index.html
-const ASSET_VERSION = '25';
+const ASSET_VERSION = '26';
 const CACHE_NAME = `ffme-cache-v${ASSET_VERSION}`;
 const urlsToCache = [
   './',
@@ -133,6 +133,22 @@ async function showPushNotification(data) {
       "Ressenti d'effort élevé",
       `${data.athleteName || 'Un athlète'} : ${data.count || 3} de ses ${data.window || 6} dernières séances à un RPE de 8 ou plus.`,
       `coach-high-rpe-${data.athleteId || ''}`
+    );
+  }
+
+  // Vidéos : envoyée par un athlète (coach qui a attribué la séance), commentée par le coach (athlète)
+  if (data.type === 'athlete_video') {
+    return show(
+      'Nouvelle vidéo à regarder',
+      `${data.athleteName || 'Un athlète'} t'a envoyé une vidéo${data.sessionName ? ` (« ${data.sessionName} »)` : ''}.`,
+      `coach-video-${data.athleteId || ''}`
+    );
+  }
+  if (data.type === 'video_comment') {
+    return show(
+      'Ton coach a répondu',
+      `${data.coachName || 'Ton coach'} a commenté ta vidéo${data.sessionName ? ` (« ${data.sessionName} »)` : ''}.`,
+      'video-comment'
     );
   }
 

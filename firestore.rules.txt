@@ -657,6 +657,15 @@ service cloud.firestore {
          canRunSchoolCourse(get(/databases/$(database)/documents/schoolCourses/$(resource.data.courseId)).data));
     }
 
+    // Vidéos d'une séance (fichiers dans Cloudflare R2, accès vérifié par le Worker) : 3 au plus,
+    // et un commentaire du coach par vidéo.
+    function validAssignmentVideos(data) {
+      return data.get('videos', []) is list &&
+        data.get('videos', []).size() <= 3 &&
+        data.get('videoComments', {}) is map &&
+        data.get('videoComments', {}).size() <= 10;
+    }
+
     // 5. Attributions : les élèves ne lisent que leurs séances et leurs bilans.
     match /assignments/{assignmentId} {
       allow read: if isAuth() && isMyClub(resource.data.clubId) &&
@@ -679,8 +688,13 @@ service cloud.firestore {
         resource.data.assignerId == request.resource.data.assignerId &&
         ((resource.data.get('sessionSnapshot', null) == request.resource.data.get('sessionSnapshot', null) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'isDone', 'doneAt', 'annotation', 'plaisir', 'difficulte', 'fatigue', 'blockRpes', 'avgRpe'
+            'isDone', 'doneAt', 'annotation', 'plaisir', 'difficulte', 'fatigue', 'blockRpes', 'avgRpe',
+            'videos', 'videoComments'
           ]) &&
+          validAssignmentVideos(request.resource.data) &&
+          // Le commentaire d'une vidéo est réservé aux coachs du club
+          (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['videoComments']) ||
+           isCoach(resource.data.clubId)) &&
           (isCoach(resource.data.clubId) || resource.data.athleteId == request.auth.uid ||
            isLinkedParentInClub(resource.data.athleteId, resource.data.clubId))) ||
          canBackfillAssignmentSnapshot());
