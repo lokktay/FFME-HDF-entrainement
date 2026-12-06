@@ -156,7 +156,8 @@ const UI_ICON_PATHS = {
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.01"/>',
     sort: '<path d="M3 6h18M6 12h12M10 18h4"/>',
     help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 0 1 4.9.7c0 1.7-2.4 2.3-2.4 3.8M12 17v.01"/>',
-    video: '<rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/>'
+    video: '<rect x="2.5" y="6" width="13" height="12" rx="2"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/>',
+    logout: '<path d="M12 3v9"/><path d="M6.3 7a8 8 0 1 0 11.4 0"/>'
 };
 function uiIcon(name, extraClass = '') {
     const paths = UI_ICON_PATHS[name];
@@ -2345,9 +2346,15 @@ async function register() {
             }
         }
         
+        // Pseudo transmis à Firebase : le texte imposé du mail de confirmation commence par « Bonjour <pseudo> »
+        try {
+            await user.updateProfile({ displayName: username });
+        } catch(error) {
+            console.warn("Pseudo non transmis au mail de confirmation:", error);
+        }
         await user.sendEmailVerification();
         await auth.signOut();
-        isRegistering = false; 
+        isRegistering = false;
         
         document.getElementById('loader-screen').style.display = 'none';
         showEmailSentDialog(parentLinkFailed
@@ -2420,9 +2427,10 @@ async function logout() {
 }
 
 // === COMPTES LIES ===
+// Menu du compte (photo / nom du bandeau) : comptes liés, puis déconnexion
+// (sur téléphone, c'est le seul accès à la déconnexion : le bouton du bandeau y est masqué)
 function toggleAccountMenu() {
     const dd = document.getElementById('account-dropdown');
-    if(linkedChildIds.length === 0 && !originalParentUser) return;
     if(dd.style.display === 'block') { dd.style.display = 'none'; return; }
     let html = '';
     if(originalParentUser) html += `<button onclick="switchAccount('${escapeHtml(originalParentUser.id)}')">${uiIcon('undo')} Retour Parent (${escapeHtml(originalParentUser.username)})</button>`;
@@ -2430,8 +2438,14 @@ function toggleAccountMenu() {
         const c = clubMembers.find(u=>u.id===cId);
         if(c && c.id !== currentUser.id) html += `<button onclick="switchAccount('${escapeHtml(c.id)}')">${uiIcon('switch')} Basculer vers ${escapeHtml(c.username)}</button>`;
     });
+    html += `<button onclick="logout()">${uiIcon('logout')} Se déconnecter</button>`;
     dd.innerHTML = html; dd.style.display = 'block';
 }
+document.addEventListener('click', event => {
+    const dd = document.getElementById('account-dropdown');
+    if(!dd || dd.style.display !== 'block') return;
+    if(!event.target.closest || !event.target.closest('.user-info')) dd.style.display = 'none';
+});
 async function switchAccount(targetId) {
     if(adminManagedClubId) leaveAdminManagedClub();
     const parentUser = originalParentUser || currentUser;
@@ -2501,6 +2515,9 @@ function renderHeaderUser() {
     let userText = `${avatarHtml}<span class="header-user-name">${escapeHtml(currentUser.username)}</span> <span class="header-user-role">(${getRoleLabel(getClubRole())})</span>`;
     if(originalParentUser) userText += ` <span class="header-child-badge">Vue Enfant</span>`;
     target.innerHTML = userText;
+    // Sur téléphone, seule la photo est visible : un anneau menthe signale la vue enfant
+    const userBox = target.closest('.user-info');
+    if(userBox) userBox.classList.toggle('is-child-view', Boolean(originalParentUser));
 }
 
 // Onglet ouvert, mémorisé pour la session du navigateur : une actualisation ramène au même endroit
@@ -2644,6 +2661,16 @@ async function pushNotification(text) {
 // À chaque mise en ligne qui change quelque chose pour les utilisateurs : ajouter une entrée EN TÊTE de PATCH_NOTES
 // (id unique et croissant, ex. '2026-12-05'). Types : 'added' (ajout), 'changed' (modification), 'removed' (retrait).
 const PATCH_NOTES = [
+    {
+        id: '2026-12-06',
+        date: '6 décembre 2026',
+        title: 'Bandeau plus clair sur téléphone',
+        changes: [
+            { type: 'changed', text: "Sur téléphone, votre photo de profil est en haut à droite, à côté de la cloche et des paramètres. Plus rien ne se chevauche." },
+            { type: 'changed', text: "Pour vous déconnecter sur téléphone : touchez votre photo de profil, puis « Se déconnecter »." },
+            { type: 'changed', text: "Nouvel écran de chargement aux couleurs de Top Training." }
+        ]
+    },
     {
         id: '2026-12-04',
         date: '4 décembre 2026',

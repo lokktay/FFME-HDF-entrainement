@@ -38,6 +38,7 @@ L'onglet « Accueil » (identifiant technique `athlete-sessions`, conservé pour
 - **Firebase** (projet `ffme-plateforme-entrainement`) : connexion des comptes (Auth) et base de données (Firestore), chargés depuis le CDN en version « compat » 10.13.
 - [firestore.rules.txt](firestore.rules.txt) : règles de sécurité Firestore (qui peut lire ou écrire quoi). Elles sont publiées **à la main** en copiant tout le fichier dans la console Firebase (voir [ADMIN_SETUP.md](ADMIN_SETUP.md)).
 - [notifications-worker/](notifications-worker/) : petit serveur Cloudflare Worker qui envoie les notifications push (voir son README).
+- **E-mails de connexion** (validation d'adresse, mot de passe oublié, changement d'adresse) : envoyés par Firebase et réglés dans la console, pas dans le code : [EMAILS_SETUP.md](EMAILS_SETUP.md). Le pseudo est transmis à Firebase à l'inscription (`displayName`) pour le « Bonjour … » du texte imposé.
 - **Cloudflare R2** (bucket en Europe, sortie de données gratuite) : vidéos des athlètes. Pas de règles à publier : c'est le Worker qui vérifie les droits. Mise en route : [VIDEOS_SETUP.md](VIDEOS_SETUP.md).
 
 ## Vidéos pour le coach

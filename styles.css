@@ -140,36 +140,63 @@ hr {
     to { opacity: 1; transform: translateY(0); } 
 }
 
-@keyframes spin { 
-    to { transform: rotate(360deg); } 
+/* === ÉCRAN DE CHARGEMENT : logo, nom, barre menthe qui défile === */
+#loader-screen {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    padding: 20px;
+    background: var(--bg-color);
+    color: var(--text-dark);
 }
-
-/* === LOADER === */
-#loader-screen { 
-    display: flex; 
-    flex-direction: column; 
-    height: 100vh; 
-    justify-content: center; 
-    align-items: center; 
-    background: var(--bg-color); 
-    color: var(--primary); 
-    font-weight: 700; 
-    font-size: 1.15rem; 
-    gap: 1.25rem; 
-    position: fixed; 
-    top: 0; 
-    left: 0; 
-    width: 100%; 
-    z-index: 9999; 
+.loader-logo {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
 }
-
-.spinner { 
-    width: 46px; 
-    height: 46px; 
-    border: 4px solid var(--primary-border); 
-    border-top-color: var(--primary); 
-    border-radius: 50%; 
-    animation: spin 0.85s cubic-bezier(0.6, 0.2, 0.4, 0.8) infinite; 
+.loader-brand {
+    margin-top: 16px;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 1.6rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+.loader-bar {
+    position: relative;
+    width: 140px;
+    height: 4px;
+    margin-top: 28px;
+    border-radius: 2px;
+    background: var(--border-color);
+    overflow: hidden;
+}
+.loader-bar span {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 40%;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--mint);
+    animation: loader-slide 1.2s ease-in-out infinite;
+}
+.loader-text {
+    margin-top: 14px;
+    color: var(--text-muted);
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+@keyframes loader-slide {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .loader-bar span { animation: none; width: 100%; opacity: 0.6; }
 }
 
 /* === AUTH SCREEN === */
@@ -8084,6 +8111,60 @@ img.home-avatar {
     }
     header {
         padding-right: calc(0.75rem + 42px * 3 + 1.5rem);
+    }
+}
+
+/* --- Bandeau téléphone : logo + nom à gauche ; cloche, paramètres et photo de profil à droite.
+       La déconnexion passe dans le menu ouvert par la photo. --- */
+@media (max-width: 640px) {
+    /* Le nom rétrécit avec l'écran pour ne jamais passer sous les boutons ronds */
+    h1.app-brand {
+        font-size: clamp(0.9rem, 4.8vw, 1.35rem);
+    }
+    #btn-logout {
+        display: none !important;
+    }
+    /* La photo prend la place de l'ancien bouton de déconnexion, même gabarit que les autres ronds */
+    .user-info,
+    html[data-theme="dark"] .user-info:hover {
+        position: fixed;
+        top: calc(0.45rem + var(--safe-top));
+        right: 0.75rem;
+        z-index: 101;
+        width: 42px;
+        height: 42px;
+        min-height: 42px;
+        padding: 0;
+        border: none;
+        border-radius: 50%;
+        background: none;
+        transform: none;
+    }
+    #header-user-info-text {
+        overflow: visible;
+    }
+    .header-avatar {
+        width: 42px;
+        height: 42px;
+        border-color: var(--border-color);
+    }
+    #header-user-info-text .header-avatar-placeholder .ui-icon {
+        width: 20px;
+        height: 20px;
+    }
+    .header-user-name,
+    .header-child-badge {
+        display: none;
+    }
+    .user-info.is-child-view .header-avatar {
+        box-shadow: 0 0 0 2px var(--bg-color), 0 0 0 4px var(--mint);
+    }
+    /* Menu du compte : petite carte sous la photo */
+    .account-dropdown {
+        top: calc(3.5rem + var(--safe-top));
+        left: auto;
+        right: 0.75rem;
+        width: min(280px, calc(100vw - 1.5rem));
     }
 }
 

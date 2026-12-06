@@ -24,7 +24,7 @@
     <!-- Lien vers notre fichier de style séparé.
          ?v=… : à incrémenter avec CACHE_NAME (service-worker.js) à chaque mise en ligne, pour que
          le navigateur ne mélange jamais un ancien styles.css/app.js avec le nouveau index.html -->
-    <link rel="stylesheet" href="styles.css?v=26">
+    <link rel="stylesheet" href="styles.css?v=27">
     <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#071526">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -33,10 +33,12 @@
 </head>
 <body>
 
-    <!-- LOADER (Attente de la BDD Cloud) -->
-    <div id="loader-screen">
-        <div class="spinner"></div>
-        Connexion et vérification...
+    <!-- ÉCRAN DE CHARGEMENT (ouverture, actualisation, connexion) -->
+    <div id="loader-screen" role="status">
+        <img class="loader-logo" src="icon-192.png" alt="" width="72" height="72">
+        <div class="loader-brand">Top Training</div>
+        <div class="loader-bar" aria-hidden="true"><span></span></div>
+        <div class="loader-text">Chargement…</div>
     </div>
 
     <!-- AUTH SCREEN -->
@@ -118,7 +120,7 @@
         <header>
             <div class="header-left">
                 <h1 class="app-brand"><img src="icon-192.png" alt="" class="app-brand-logo" width="36" height="36">Top Training</h1>
-                <div class="user-info" onclick="toggleAccountMenu()">
+                <div class="user-info" onclick="toggleAccountMenu()" title="Mon compte">
                     <span id="header-user-info-text" class="header-user-info"></span>
                     <div id="account-dropdown" class="account-dropdown"></div>
                 </div>
@@ -964,9 +966,9 @@
     </div>
 
     <!-- Liens vers les fichiers JavaScript (school.js ne fait que déclarer des fonctions : chargé en premier) -->
-    <script defer src="school.js?v=26"></script>
-    <script defer src="tutorials.js?v=26"></script>
-    <script defer src="app.js?v=26"></script>
+    <script defer src="school.js?v=27"></script>
+    <script defer src="tutorials.js?v=27"></script>
+    <script defer src="app.js?v=27"></script>
     <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
