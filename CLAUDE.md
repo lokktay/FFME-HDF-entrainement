@@ -37,6 +37,7 @@ L'onglet « Accueil » (identifiant technique `athlete-sessions`, conservé pour
 - [service-worker.js](service-worker.js) : cache hors connexion et réception des notifications.
 - **Firebase** (projet `ffme-plateforme-entrainement`) : connexion des comptes (Auth) et base de données (Firestore), chargés depuis le CDN en version « compat » 10.13.
 - [firestore.rules.txt](firestore.rules.txt) : règles de sécurité Firestore (qui peut lire ou écrire quoi). Elles sont publiées **à la main** en copiant tout le fichier dans la console Firebase (voir [ADMIN_SETUP.md](ADMIN_SETUP.md)).
+- **Séances attribuées côté coach** : seulement celles à faire, celles terminées depuis 14 jours et les siennes ; l'historique plus ancien d'un athlète est chargé à la demande (`loadFullAssignmentHistory`, bouton « Voir plus ancien », calendrier, cycles). Ne jamais conclure qu'un athlète n'a pas de séance sans vérifier `isAssignmentHistoryComplete`. Index Firestore composite `assignments` (clubId, doneAt) créé à la main dans la console (voir [ADMIN_SETUP.md](ADMIN_SETUP.md)) ; sans lui, l'appli recharge tout comme avant.
 - [notifications-worker/](notifications-worker/) : petit serveur Cloudflare Worker qui envoie les notifications push (voir son README).
 - **E-mails de connexion** (validation d'adresse, mot de passe oublié, changement d'adresse) : envoyés par Firebase et réglés dans la console, pas dans le code : [EMAILS_SETUP.md](EMAILS_SETUP.md). Le pseudo est transmis à Firebase à l'inscription (`displayName`) pour le « Bonjour … » du texte imposé.
 - **Cloudflare R2** (bucket en Europe, sortie de données gratuite) : vidéos des athlètes. Pas de règles à publier : c'est le Worker qui vérifie les droits. Mise en route : [VIDEOS_SETUP.md](VIDEOS_SETUP.md).
@@ -59,6 +60,8 @@ L'onglet « Accueil » (identifiant technique `athlete-sessions`, conservé pour
 - Chronométrage d'un bloc : `block.timing = { sets, reps, work, rest, setRest }` (secondes, 0 = vide), lu via `getBlockTiming`. Repos entre deux blocs d'une séance : `session.blockRests[i]` (repos APRÈS le bloc i), recopié en `block.restAfter` dans les blocs figés. Le chrono (`startTimer`) enchaîne effort / repos × répétitions, puis repos entre séries × séries ; `startRestCountdown` lance un repos seul.
 
 ## Rôles
+Clubs d'un compte : la liste `clubIds` (lue via `getUserClubIds`) ; `clubId` = club ouvert en ce moment. Un ancien compte (seulement `clubId`) passe au nouveau format à sa connexion (`migrateLegacyClubIds`). Le coach ne cherche les membres que par `clubIds` : un membre présent seulement dans l'annuaire lui est masqué jusqu'à cette mise à jour.
+
 Rôles dans un club, du plus bas au plus haut : `athlete` < `initiateur` < `coach` < `entraineur` < `gerant`. Il existe aussi un admin de plateforme (claim Firebase `admin`) et des liens parent ↔ enfant. Toute nouvelle fonction qui touche aux données doit respecter ces droits **dans l'appli ET dans firestore.rules.txt**.
 
 ## Mise en ligne

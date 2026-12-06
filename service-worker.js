@@ -1,5 +1,5 @@
 // À chaque mise en ligne : incrémenter ASSET_VERSION ici ET les « ?v=… » de index.html
-const ASSET_VERSION = '27';
+const ASSET_VERSION = '28';
 const CACHE_NAME = `ffme-cache-v${ASSET_VERSION}`;
 const urlsToCache = [
   './',
@@ -39,6 +39,24 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || new URL(event.request.url).origin !== self.location.origin) return;
+
+  // Fichiers versionnés (styles.css?v=…, app.js?v=…) : leur adresse change à chaque mise en ligne,
+  // donc la copie du téléphone est forcément la bonne. On la sert tout de suite, sans attendre le réseau
+  // (ouverture plus rapide, surtout avec une mauvaise connexion). index.html, lui, reste vérifié sur le
+  // réseau ci-dessous : c'est lui qui annonce le nouveau numéro de version.
+  if (event.request.mode !== 'navigate' && new URL(event.request.url).searchParams.has('v')) {
+    event.respondWith(
+      caches.open(CACHE_NAME).then(cache => cache.match(event.request).then(cached => cached ||
+        fetch(event.request).then(response => {
+          if (response && response.status === 200 && response.type === 'basic') {
+            cache.put(event.request, response.clone()).catch(() => {});
+          }
+          return response;
+        })
+      ))
+    );
+    return;
+  }
 
   // Hors navigation, on revalide auprès du serveur plutôt que de prendre une copie périmée
   // du cache HTTP du navigateur (GitHub Pages met les fichiers en cache 10 min).

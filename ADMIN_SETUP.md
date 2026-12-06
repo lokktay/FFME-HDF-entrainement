@@ -115,6 +115,19 @@ Si la page apparaît, mais affiche une erreur de chargement, vérifiez que les r
 - Le suivi démarre après publication des nouvelles règles et du nouveau site. Les données plus anciennes ne sont pas reconstituées.
 - Le tableau n’affiche ni les noms des athlètes, ni leurs bilans, commentaires ou détails d’entraînement.
 
+## Index Firestore : séances récentes des coachs
+
+Un coach charge seulement les séances à faire et celles terminées depuis 2 semaines (le reste à la demande). Pour cela, Firestore a besoin d’un « index », une table de recherche à créer **une seule fois** :
+
+1. Dans la console Firebase du projet **ffme-plateforme-entrainement**, ouvrez **Firestore Database**, puis l’onglet **Indexes / Index**.
+2. Restez sur **Composite / Composite** et cliquez sur **Create index / Créer un index**.
+3. **Collection ID** : `assignments`.
+4. Champ 1 : `clubId`, **Ascending / Croissant**. Champ 2 : `doneAt`, **Ascending / Croissant**.
+5. **Query scope / Portée de la requête** : **Collection**. Cliquez sur **Create / Créer**.
+6. Attendez que l’état passe de « Building / Création » à « Enabled / Activé » (quelques minutes).
+
+Tant que l’index n’existe pas, l’application fonctionne quand même : elle charge alors toutes les séances, comme avant.
+
 ## Retirer le droit admin
 
 Si le compte ne doit plus être administrateur, demandez à une personne autorisée à gérer Firebase Authentication de retirer le claim `admin` via Firebase Admin SDK. Il ne faut pas simplement cacher le bouton : les règles Firebase doivent aussi recevoir un jeton sans ce droit. Déconnectez ensuite le compte et reconnectez-le pour que le changement soit pris en compte.

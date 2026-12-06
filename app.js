@@ -396,8 +396,37 @@ async function loadPrivateProfile(userId) {
     return snapshot.exists ? snapshot.data() : null;
 }
 
+// Empreinte d'une fiche membre (users/<id>) pour savoir si elle a changé depuis la dernière lecture.
+// La photo (longue) est résumée par sa taille et sa fin.
+function getMemberDocSignature(data) {
+    const { avatar, ...rest } = data || {};
+    const photo = avatar ? `${String(avatar).length}:${String(avatar).slice(-32)}` : '';
+    return JSON.stringify(rest) + '|' + photo;
+}
+
+// Fiches privées des membres lues par un coach pendant la connexion (id du membre → { signature, promise }).
+// Vidé à chaque démarrage des écoutes (startRealtimeListeners).
+const memberPrivateDataCache = new Map();
+
+// Applique des modifications « profile.calendar »… à une fiche déjà en mémoire
+function applyDottedUpdates(target, updates) {
+    Object.entries(updates).forEach(([key, value]) => {
+        const path = key.split('.');
+        let node = target;
+        path.slice(0, -1).forEach(part => {
+            if(!node[part] || typeof node[part] !== 'object') node[part] = {};
+            node = node[part];
+        });
+        node[path[path.length - 1]] = value;
+    });
+}
+
 async function savePrivateProfile(userId, updates) {
     await getPrivateProfileRef(userId).update(updates);
+    // La copie gardée en mémoire est mise à jour aussi : sinon la modification (ex. note de calendrier
+    // ajoutée par le coach) disparaîtrait de l'écran à la prochaine mise à jour de la liste des membres
+    const cached = memberPrivateDataCache.get(userId);
+    if(cached) cached.promise.then(data => { if(data) applyDottedUpdates(data, updates); }).catch(() => {});
 }
 
 async function migrateLegacyPrivateData(user) {
@@ -459,21 +488,27 @@ async function syncClubDirectory(user, clubIds = getUserClubIds(user)) {
     if(uniqueClubIds.length) await batch.commit();
 }
 
-async function backfillClubDirectory(clubId, member, legacyPrivateData = null) {
+// options.directoryEntry : fiche d'annuaire déjà en mémoire (null = absente) ; options.getManagerIds : gérants déjà lus.
+// Sans ces options, les deux sont relus dans la base.
+async function backfillClubDirectory(clubId, member, legacyPrivateData = null, options = {}) {
     if(!member || !member.id || !getUserClubIds(member).includes(clubId)) return;
     const directoryRef = getClubDirectoryRef(clubId, member.id);
-    const directorySnapshot = await directoryRef.get();
-    const clubSnapshot = await db.collection('clubs').doc(clubId).get();
-    const isManager = clubSnapshot.exists && (clubSnapshot.data().managerIds || []).includes(member.id);
+    const directoryData = options.directoryEntry !== undefined
+        ? options.directoryEntry
+        : await directoryRef.get().then(snapshot => snapshot.exists ? snapshot.data() : null);
+    const managerIds = options.getManagerIds
+        ? await options.getManagerIds()
+        : await db.collection('clubs').doc(clubId).get().then(snapshot => snapshot.exists ? (snapshot.data().managerIds || []) : []);
+    const isManager = managerIds.includes(member.id);
     const entry = getDirectoryEntry(
         member,
         clubId,
         isManager ? 'gerant' : getDirectoryRoleFromUser(member, clubId)
     );
-    if(!directorySnapshot.exists ||
-        directorySnapshot.data().username !== entry.username ||
-        directorySnapshot.data().avatar !== entry.avatar ||
-        directorySnapshot.data().role !== entry.role) {
+    if(!directoryData ||
+        directoryData.username !== entry.username ||
+        directoryData.avatar !== entry.avatar ||
+        directoryData.role !== entry.role) {
         await directoryRef.set(entry);
     }
 
@@ -1065,6 +1100,20 @@ async function leaveClub(clubId) {
     }
 }
 
+// Ancien format de compte (un seul « clubId », sans la liste « clubIds ») : la fiche passe au nouveau format
+// à la connexion. Les coachs ne cherchent plus les membres que par cette liste.
+async function migrateLegacyClubIds() {
+    if(!currentUser || !currentUser.clubId) return;
+    if(Array.isArray(currentUser.clubIds) && currentUser.clubIds.includes(currentUser.clubId)) return;
+    const clubIds = getUserClubIds(currentUser);
+    try {
+        await db.collection('users').doc(currentUser.id).update({ clubIds });
+        currentUser.clubIds = clubIds;
+    } catch(error) {
+        console.error("Passage du compte au nouveau format impossible:", error);
+    }
+}
+
 async function startAuthenticatedSession(user) {
     if(authBootstrapInProgress) return;
     authBootstrapInProgress = true;
@@ -1145,6 +1194,7 @@ async function startAuthenticatedSession(user) {
             currentUser.clubId = activeClubId;
             await db.collection('users').doc(currentUser.id).update({ clubId: activeClubId });
         }
+        await migrateLegacyClubIds();
         startRealtimeListeners(activeClubId);
         document.getElementById('loader-screen').style.display = 'none';
         showApp();
@@ -1209,6 +1259,72 @@ function initApp() {
 let listeners = [];
 let realtimeListenerGeneration = 0;
 const sessionAccessSyncInFlight = new Set();
+// Séances déjà vérifiées pendant cette connexion (clé → état des attributions au moment de la vérification) :
+// évite de relire à chaque mise à jour les séances supprimées citées par d'anciennes attributions.
+const sessionAccessSyncDone = new Map();
+// Séances lues une à une, hors des listes en temps réel (séances supprimées ou d'anciennes attributions) :
+// une seule lecture par séance et par connexion, au lieu d'une à chaque rafraîchissement de l'écran.
+const singleSessionCache = new Map();
+function loadSessionOnce(sessionId) {
+    if(!singleSessionCache.has(sessionId)) {
+        const promise = db.collection('sessions').doc(sessionId).get()
+            .then(snapshot => snapshot.exists ? { id: snapshot.id, ...snapshot.data() } : null);
+        promise.catch(() => {
+            if(singleSessionCache.get(sessionId) === promise) singleSessionCache.delete(sessionId);
+        });
+        singleSessionCache.set(sessionId, promise);
+    }
+    return singleSessionCache.get(sessionId);
+}
+
+// Séances attribuées vues par un coach : toutes celles à faire + celles terminées depuis moins de
+// ASSIGNMENT_RECENT_DAYS jours + les siennes. L'historique plus ancien d'un athlète est chargé à la demande
+// (« Voir plus ancien », calendrier ou cycles qui en ont besoin). Un athlète charge toujours tout le sien.
+const ASSIGNMENT_RECENT_DAYS = 14;
+let assignmentsWindowStart = 0; // 0 = liste complète (athlète, ou index Firestore manquant)
+let assignmentSources = {};     // listes reçues en temps réel, par écoute
+const olderAssignmentsById = new Map();
+const fullAssignmentHistory = new Map(); // id de l'athlète → chargement en cours ou fait
+const fullAssignmentHistoryLoaded = new Set();
+
+function rebuildClubAssignments() {
+    const byId = new Map(olderAssignmentsById);
+    Object.values(assignmentSources).forEach(list => list.forEach(assignment => byId.set(assignment.id, assignment)));
+    clubAssignments = [...byId.values()];
+}
+
+function isAssignmentHistoryComplete(athleteId) {
+    return !assignmentsWindowStart || !currentUser || athleteId === currentUser.id || fullAssignmentHistoryLoaded.has(athleteId);
+}
+
+function loadFullAssignmentHistory(athleteId) {
+    if(isAssignmentHistoryComplete(athleteId)) return Promise.resolve();
+    if(fullAssignmentHistory.has(athleteId)) return fullAssignmentHistory.get(athleteId);
+    const generation = realtimeListenerGeneration;
+    const windowStart = assignmentsWindowStart;
+    const promise = db.collection('assignments')
+        .where('clubId', '==', currentUser.clubId)
+        .where('athleteId', '==', athleteId)
+        .get()
+        .then(snapshot => {
+            if(generation !== realtimeListenerGeneration) return;
+            // Seules les séances terminées avant la période récente sont gardées ici : les autres
+            // sont déjà suivies en temps réel
+            snapshot.docs.forEach(doc => {
+                const data = doc.data();
+                const recent = typeof data.doneAt === 'number' && data.doneAt >= windowStart;
+                if(data.isDone && !recent) olderAssignmentsById.set(doc.id, { id: doc.id, ...data });
+            });
+            fullAssignmentHistoryLoaded.add(athleteId);
+            rebuildClubAssignments();
+        });
+    promise.catch(() => {
+        if(fullAssignmentHistory.get(athleteId) === promise) fullAssignmentHistory.delete(athleteId);
+    });
+    fullAssignmentHistory.set(athleteId, promise);
+    return promise;
+}
+
 const reportedRealtimeErrors = new Set();
 let sessionAccessSyncFailedGeneration = null;
 
@@ -1243,16 +1359,13 @@ async function loadAssignedAthleteSessions(assignments, clubId, generation) {
     if(missingIds.length === 0) return;
 
     try {
-        const sessions = await Promise.all(missingIds.map(async sessionId => {
-            const snapshot = await db.collection('sessions').doc(sessionId).get();
-            return snapshot.exists ? { id: snapshot.id, ...snapshot.data() } : null;
-        }));
+        const sessions = await Promise.all(missingIds.map(loadSessionOnce));
         if(generation !== realtimeListenerGeneration || !auth.currentUser) return;
         const byId = new Map(clubSessions.map(session => [session.id, session]));
         sessions.filter(session => session && session.clubId === clubId)
             .forEach(session => byId.set(session.id, session));
         clubSessions = [...byId.values()];
-        refreshCurrentTab();
+        scheduleRefreshCurrentTab();
     } catch(error) {
         handleRealtimeListenerError("les détails de vos séances attribuées", generation, error);
     }
@@ -1272,10 +1385,15 @@ async function syncAssignedSessionAccess(assignments, clubId, generation) {
         assignmentsBySession.get(assignment.sessionId).push(assignment);
     });
 
+    const loadedSessionIds = new Set(clubSessions.map(session => session.id));
+    const getSyncSignature = sessionId => [...athletesBySession.get(sessionId)].sort().join(',') + '|' +
+        assignmentsBySession.get(sessionId).filter(assignment => !assignment.sessionSnapshot).length;
     const sessionsToSync = [...athletesBySession.entries()].filter(([sessionId]) => {
-        if(!isClubManager(currentUser, clubId) && !clubSessions.some(session => session.id === sessionId)) return false;
+        if(!isClubManager(currentUser, clubId) && !loadedSessionIds.has(sessionId)) return false;
         const key = `${clubId}:${sessionId}`;
         if(sessionAccessSyncInFlight.has(key)) return false;
+        // Séance absente de la liste (supprimée) déjà vérifiée avec les mêmes attributions : rien à relire
+        if(!loadedSessionIds.has(sessionId) && sessionAccessSyncDone.get(key) === getSyncSignature(sessionId)) return false;
         sessionAccessSyncInFlight.add(key);
         return true;
     });
@@ -1285,8 +1403,8 @@ async function syncAssignedSessionAccess(assignments, clubId, generation) {
         const snapshots = await Promise.all(sessionsToSync.map(async ([sessionId]) => {
             const cachedSession = clubSessions.find(session => session.id === sessionId);
             if(cachedSession) return { ref: db.collection('sessions').doc(sessionId), data: cachedSession };
-            const snapshot = await db.collection('sessions').doc(sessionId).get();
-            return snapshot.exists ? { ref: snapshot.ref, data: { id: snapshot.id, ...snapshot.data() } } : null;
+            const data = await loadSessionOnce(sessionId);
+            return data ? { ref: db.collection('sessions').doc(sessionId), data } : null;
         }));
         if(generation !== realtimeListenerGeneration || !auth.currentUser) return;
 
@@ -1323,6 +1441,11 @@ async function syncAssignedSessionAccess(assignments, clubId, generation) {
                 await batch.commit();
             }
         }
+        if(generation === realtimeListenerGeneration) {
+            sessionsToSync.forEach(([sessionId]) => {
+                if(!loadedSessionIds.has(sessionId)) sessionAccessSyncDone.set(`${clubId}:${sessionId}`, getSyncSignature(sessionId));
+            });
+        }
     } catch(error) {
         if(error.code === 'permission-denied') {
             sessionAccessSyncFailedGeneration = generation;
@@ -1338,15 +1461,22 @@ function startRealtimeListeners(clubId) {
     const listenerGeneration = realtimeListenerGeneration;
     reportedRealtimeErrors.clear();
     sessionAccessSyncFailedGeneration = null;
-    listeners.push(db.collection('globalLibrary').onSnapshot(snap => {
-        if(listenerGeneration !== realtimeListenerGeneration || !auth.currentUser) return;
-        globalLibraryEntries = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
-        refreshCurrentTab();
-    }, error => handleRealtimeListenerError("la bibliothèque globale", listenerGeneration, error)));
+    sessionAccessSyncDone.clear();
+    singleSessionCache.clear();
+    memberPrivateDataCache.clear();
+    // Bibliothèque commune : chargée seulement à l'ouverture de son onglet (ensureGlobalLibraryListener)
+    globalLibraryEntries = [];
+    globalLibraryReady = null;
+    globalLibraryLoaded = false;
     clubMembers = [];
     clubBlocks = [];
     clubSessions = [];
     clubAssignments = [];
+    assignmentsWindowStart = 0;
+    assignmentSources = {};
+    olderAssignmentsById.clear();
+    fullAssignmentHistory.clear();
+    fullAssignmentHistoryLoaded.clear();
     clubMessages = [];
     clubNotifications = [];
     clubRoleRequests = [];
@@ -1358,8 +1488,8 @@ function startRealtimeListeners(clubId) {
     }
 
     let directoryMembers = [];
-    let legacyMembers = [];
     let multiClubMembers = [];
+    let fullMembersLoaded = false; // coach : fiches complètes des membres reçues
     let managerSessions = [];
     let coachSessions = [];
     let sharedSessions = [];
@@ -1367,13 +1497,18 @@ function startRealtimeListeners(clubId) {
         if(listenerGeneration !== realtimeListenerGeneration || !auth.currentUser) return;
         const sessionsById = new Map([...managerSessions, ...coachSessions, ...sharedSessions].map(session => [session.id, session]));
         clubSessions = [...sessionsById.values()];
-        refreshCurrentTab();
+        scheduleRefreshCurrentTab();
         syncAssignedSessionAccess(clubAssignments, clubId, listenerGeneration);
     };
     const updateClubMembers = () => {
         if(listenerGeneration !== realtimeListenerGeneration || !currentUser || !auth.currentUser) return;
-        const membersById = new Map(directoryMembers.map(member => [member.id, member]));
-        [...legacyMembers, ...multiClubMembers].forEach(member => {
+        // Coach : un membre présent seulement dans l'annuaire est un compte à l'ancien format qui ne s'est pas
+        // reconnecté depuis (sa fiche passe au nouveau format à sa prochaine connexion). Il reste masqué jusque-là :
+        // sans sa fiche complète, son profil et son calendrier seraient vides (et une note l'effacerait).
+        const fullIds = new Set(multiClubMembers.map(member => member.id));
+        const directory = fullMembersLoaded ? directoryMembers.filter(member => fullIds.has(member.id)) : directoryMembers;
+        const membersById = new Map(directory.map(member => [member.id, member]));
+        multiClubMembers.forEach(member => {
             membersById.set(member.id, { ...membersById.get(member.id), ...member });
         });
         if(currentUser && isCurrentUserMemberOfClub(clubId)) {
@@ -1392,51 +1527,82 @@ function startRealtimeListeners(clubId) {
             const currentMemberIndex = clubMembers.findIndex(member => member.id === currentUser.id);
             clubMembers[currentMemberIndex] = currentUser;
         }
-        refreshCurrentTab();
+        scheduleRefreshCurrentTab();
     };
 
+    let directoryLoaded = false;
     listeners.push(db.collection('clubs').doc(clubId).collection('members').onSnapshot(snap => {
         if(listenerGeneration !== realtimeListenerGeneration || !auth.currentUser) return;
         directoryMembers = snap.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+        directoryLoaded = true;
         updateClubMembers();
     }, error => handleRealtimeListenerError("les membres du club", listenerGeneration, error)));
 
     if(hasCoachRights(currentUser, clubId)) {
-        const hydrateMembers = async (documents, source) => {
+        // Fiches privées (e-mail, naissance, profil) : lues une fois par membre pendant la connexion, puis relues
+        // seulement quand la fiche de CE membre change. Avant, tout le club était relu à chaque changement.
+        let hydrationRun = 0;
+        const getCachedPrivateData = (memberId, signature) => {
+            const cached = memberPrivateDataCache.get(memberId);
+            if(cached && cached.signature === signature) return { promise: cached.promise, fresh: false };
+            const entry = { signature, promise: loadPrivateProfile(memberId) };
+            entry.promise.catch(() => {
+                if(memberPrivateDataCache.get(memberId) === entry) memberPrivateDataCache.delete(memberId);
+            });
+            memberPrivateDataCache.set(memberId, entry);
+            return { promise: entry.promise, fresh: true };
+        };
+        const hydrateMembers = async documents => {
+            const run = ++hydrationRun;
+            // Gérants du club : lus une fois pour toute la liste (avant : une fois par membre)
+            let managerIdsPromise = null;
+            const getManagerIds = () => managerIdsPromise || (managerIdsPromise = db.collection('clubs').doc(clubId).get()
+                .then(snapshot => snapshot.exists ? (snapshot.data().managerIds || []) : []));
             try {
                 const members = await Promise.all(documents.map(async doc => {
-                    const member = { ...doc.data(), id: doc.id };
+                    const data = doc.data();
+                    const member = { ...data, id: doc.id };
                     const legacyPrivateData = {};
                     ['email', 'dob', 'profile'].forEach(field => {
                         if(Object.prototype.hasOwnProperty.call(member, field)) {
                             legacyPrivateData[field] = member[field];
                         }
                     });
-                    const privateData = await loadPrivateProfile(member.id);
+                    const { promise, fresh } = getCachedPrivateData(member.id, getMemberDocSignature(data));
+                    const privateData = await promise;
                     const storedProfileAvatar = privateData && privateData.profile && privateData.profile.avatar ||
                         legacyPrivateData.profile && legacyPrivateData.profile.avatar;
+                    // Copie en mémoire (relue seulement si la fiche du membre a changé), tenue à jour
+                    // par savePrivateProfile pour les modifications faites pendant la session
                     if(privateData && privateData.profile) member.profile = privateData.profile;
                     else if(!member.profile) member.profile = getEmptyProfile();
                     member.email = privateData ? privateData.email : member.email;
                     member.dob = privateData ? privateData.dob : member.dob;
-                    await backfillClubDirectory(clubId, member, privateData ? null : legacyPrivateData);
+                    // Annuaire du club : vérifié seulement pour un membre nouveau ou modifié
+                    if(fresh) {
+                        await backfillClubDirectory(clubId, member, privateData ? null : legacyPrivateData, {
+                            getManagerIds,
+                            directoryEntry: directoryLoaded
+                                ? (directoryMembers.find(entry => entry.id === member.id) || null)
+                                : undefined
+                        });
+                    }
                     if(!member.avatar && storedProfileAvatar) member.avatar = storedProfileAvatar;
                     return member;
                 }));
-                if(listenerGeneration !== realtimeListenerGeneration || !auth.currentUser) return;
-                if(source === 'legacy') legacyMembers = members;
-                else multiClubMembers = members;
+                // Une liste plus récente est peut-être déjà arrivée : on ne la remplace pas par celle-ci
+                if(listenerGeneration !== realtimeListenerGeneration || !auth.currentUser || run !== hydrationRun) return;
+                multiClubMembers = members;
+                fullMembersLoaded = true;
                 updateClubMembers();
             } catch(error) {
                 handleRealtimeListenerError("les profils privés des membres", listenerGeneration, error);
             }
         };
-        listeners.push(db.collection('users').where('clubId', '==', clubId).onSnapshot(
-            snap => hydrateMembers(snap.docs, 'legacy'),
-            error => handleRealtimeListenerError("les membres du club", listenerGeneration, error)
-        ));
+        // Une seule recherche, par la liste des clubs (« clubIds ») : les comptes à l'ancien format (un seul
+        // « clubId ») passent au nouveau format à leur connexion (voir migrateLegacyClubIds)
         listeners.push(db.collection('users').where('clubIds', 'array-contains', clubId).onSnapshot(
-            snap => hydrateMembers(snap.docs, 'multi'),
+            snap => hydrateMembers(snap.docs),
             error => handleRealtimeListenerError("les membres du club", listenerGeneration, error)
         ));
     }
@@ -1445,7 +1611,7 @@ function startRealtimeListeners(clubId) {
         listeners.push(db.collection('blocks').where('clubId', '==', clubId).onSnapshot(snap => {
             if(listenerGeneration !== realtimeListenerGeneration || !auth.currentUser) return;
             clubBlocks = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-            refreshCurrentTab();
+            scheduleRefreshCurrentTab();
         }, error => handleRealtimeListenerError("les exercices du club", listenerGeneration, error)));
     }
 
@@ -1486,15 +1652,35 @@ function startRealtimeListeners(clubId) {
     startSchoolListeners(clubId, listenerGeneration);
     startOwnCyclesListener(listenerGeneration);
 
-    let assignmentsQuery = db.collection('assignments').where('clubId', '==', clubId);
-    if(!hasCoachRights(currentUser, clubId)) assignmentsQuery = assignmentsQuery.where('athleteId', '==', currentUser.id);
-    listeners.push(assignmentsQuery.onSnapshot(snap => {
-        if(listenerGeneration !== realtimeListenerGeneration || !auth.currentUser) return;
-        clubAssignments = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-        refreshCurrentTab();
-        loadAssignedAthleteSessions(clubAssignments, clubId, listenerGeneration);
-        syncAssignedSessionAccess(clubAssignments, clubId, listenerGeneration);
-    }, error => handleRealtimeListenerError("vos attributions de séances", listenerGeneration, error)));
+    const listenAssignments = (query, source, onError) => {
+        listeners.push(query.onSnapshot(snap => {
+            if(listenerGeneration !== realtimeListenerGeneration || !auth.currentUser) return;
+            assignmentSources[source] = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+            rebuildClubAssignments();
+            scheduleRefreshCurrentTab();
+            loadAssignedAthleteSessions(clubAssignments, clubId, listenerGeneration);
+            syncAssignedSessionAccess(clubAssignments, clubId, listenerGeneration);
+        }, error => {
+            if(onError && onError(error)) return;
+            handleRealtimeListenerError("vos attributions de séances", listenerGeneration, error);
+        }));
+    };
+    const clubAssignmentsQuery = db.collection('assignments').where('clubId', '==', clubId);
+    if(!hasCoachRights(currentUser, clubId)) {
+        listenAssignments(clubAssignmentsQuery.where('athleteId', '==', currentUser.id), 'all');
+    } else {
+        assignmentsWindowStart = Date.now() - ASSIGNMENT_RECENT_DAYS * 24 * 3600 * 1000;
+        listenAssignments(clubAssignmentsQuery.where('isDone', '==', false), 'pending');
+        listenAssignments(clubAssignmentsQuery.where('athleteId', '==', currentUser.id), 'own');
+        listenAssignments(clubAssignmentsQuery.where('doneAt', '>=', assignmentsWindowStart), 'recent', error => {
+            // Index Firestore (clubId + doneAt) pas encore créé : on revient au chargement complet d'avant
+            if(error.code !== 'failed-precondition' || listenerGeneration !== realtimeListenerGeneration) return false;
+            console.warn("Index Firestore manquant pour les séances récentes : chargement complet en attendant.", error);
+            assignmentsWindowStart = 0;
+            listenAssignments(clubAssignmentsQuery, 'all');
+            return true;
+        });
+    }
 
     let sentMessages = [];
     let receivedMessages = [];
@@ -1523,7 +1709,7 @@ function startRealtimeListeners(clubId) {
             .orderBy('timestamp', 'desc').limit(50).onSnapshot(snap => {
                 if(listenerGeneration !== realtimeListenerGeneration || !auth.currentUser) return;
                 clubNotifications = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                refreshCurrentTab();
+                scheduleRefreshCurrentTab();
             }, error => handleRealtimeListenerError("les notifications du club", listenerGeneration, error)));
     }
 
@@ -1534,10 +1720,24 @@ function startRealtimeListeners(clubId) {
         if(listenerGeneration !== realtimeListenerGeneration || !auth.currentUser) return;
         clubRoleRequests = snap.docs.map(d => ({ id: d.id, ...d.data() }))
             .filter(request => request.clubId === clubId);
-        refreshCurrentTab();
+        scheduleRefreshCurrentTab();
     }, error => {
         handleRealtimeListenerError("les demandes de rôle", listenerGeneration, error);
     }));
+}
+
+// Données reçues en temps réel : au démarrage, une dizaine d'écoutes répondent coup sur coup.
+// On redessine l'écran une seule fois pour toutes (à la prochaine image affichée) au lieu d'une fois par réponse.
+let refreshCurrentTabScheduled = false;
+function scheduleRefreshCurrentTab() {
+    if(refreshCurrentTabScheduled) return;
+    refreshCurrentTabScheduled = true;
+    const run = () => {
+        refreshCurrentTabScheduled = false;
+        if(currentUser && auth.currentUser) refreshCurrentTab();
+    };
+    if(typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else setTimeout(run, 16);
 }
 
 function refreshCurrentTab() {
@@ -1558,6 +1758,32 @@ function refreshCurrentTab() {
         renderCoachAthleteHistory();
     }
     if(athleteProfileModal && athleteProfileModal.style.display === 'flex') refreshVisibleCalendars();
+}
+
+// La bibliothèque commune (séances de tous les clubs) n'est téléchargée que lorsqu'un encadrant
+// ouvre son onglet ou y publie : elle grossit avec la plateforme et ne sert pas aux athlètes.
+// Ensuite elle reste à jour en temps réel jusqu'à la déconnexion ou au changement de club.
+let globalLibraryReady = null;
+let globalLibraryLoaded = false;
+function ensureGlobalLibraryListener() {
+    if(globalLibraryReady) return globalLibraryReady;
+    const generation = realtimeListenerGeneration;
+    globalLibraryReady = new Promise(resolve => {
+        listeners.push(db.collection('globalLibrary').onSnapshot(snap => {
+            if(generation !== realtimeListenerGeneration || !auth.currentUser) return resolve();
+            globalLibraryEntries = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+            globalLibraryLoaded = true;
+            resolve();
+            scheduleRefreshCurrentTab();
+        }, error => {
+            resolve();
+            if(generation !== realtimeListenerGeneration) return;
+            globalLibraryLoaded = true; // affiche la liste (vide) plutôt qu'un chargement sans fin
+            handleRealtimeListenerError("la bibliothèque globale", generation, error);
+            scheduleRefreshCurrentTab();
+        }));
+    });
+    return globalLibraryReady;
 }
 
 function getGlobalLibrarySessions() {
@@ -1597,6 +1823,7 @@ async function shareSession(id) {
 async function publishToGlobalLibrary(id) {
     const session = clubSessions.find(item => item.id === id && item.authorId === currentUser.id && !item.archived);
     if(!session || !hasCoachRights()) return alert("Seul le coach propriétaire peut partager cette séance dans la bibliothèque.");
+    await ensureGlobalLibraryListener();
     const alreadyShared = globalLibraryEntries.some(entry => entry.authorId === currentUser.id && entry.sourceSessionId === session.id);
     if(alreadyShared && !await showAppConfirm("Cette séance est déjà dans la bibliothèque commune. La publier à nouveau ?")) return;
     try {
@@ -1712,6 +1939,10 @@ function toggleGlobalLibraryDetails(entryId) {
 }
 
 function renderGlobalLibrarySessions() {
+    if(!globalLibraryLoaded) {
+        ensureGlobalLibraryListener();
+        return `<p style='color:var(--text-muted); grid-column:1/-1; padding:2rem; text-align:center;'>Chargement de la bibliothèque commune…</p>`;
+    }
     let entries = getGlobalLibrarySessions();
     if(coachSessionSearch) {
         const query = coachSessionSearch.toLowerCase();
@@ -1863,8 +2094,13 @@ function renderAdminMetrics(period, events, recentEvents) {
         ? `Évolution mensuelle — ${period.year}`
         : `Évolution quotidienne — ${period.year}-${String(period.month + 1).padStart(2, '0')}`;
     if(adminUsageChart) adminUsageChart.destroy();
+    adminUsageChart = null;
     const canvas = document.getElementById('admin-usage-chart');
     if(typeof Chart === 'undefined') {
+        // Chart.js est chargé à la demande : on redessine une fois arrivé
+        loadChartJs()
+            .then(() => renderAdminMetrics(period, events, recentEvents))
+            .catch(error => console.warn("Graphique indisponible :", error));
         return;
     }
     adminUsageChart = new Chart(canvas, {
@@ -2661,6 +2897,16 @@ async function pushNotification(text) {
 // À chaque mise en ligne qui change quelque chose pour les utilisateurs : ajouter une entrée EN TÊTE de PATCH_NOTES
 // (id unique et croissant, ex. '2026-12-05'). Types : 'added' (ajout), 'changed' (modification), 'removed' (retrait).
 const PATCH_NOTES = [
+    {
+        id: '2026-12-06b',
+        date: '6 décembre 2026',
+        title: 'Appli plus rapide et plus légère',
+        changes: [
+            { type: 'changed', text: "L'appli s'ouvre plus vite, surtout avec une connexion faible, et consomme moins de données." },
+            { type: 'changed', text: "La bibliothèque commune se charge seulement quand vous ouvrez son onglet." },
+            { type: 'changed', text: "Coachs : l'historique d'un athlète montre les 2 dernières semaines. Touchez « Voir plus ancien » pour afficher le reste." }
+        ]
+    },
     {
         id: '2026-12-06',
         date: '6 décembre 2026',
@@ -3999,10 +4245,13 @@ async function deleteSession(id) {
     }
     if(!await showAppConfirm("Retirer cette séance de la banque ? Les séances déjà attribuées resteront accessibles aux élèves et dans leur historique.")) return;
     try {
-        const clubAssignmentSnapshot = await db.collection('assignments')
+        // Une seule lecture suffit pour savoir si la séance a déjà été attribuée (avant : toutes celles du club)
+        const sessionAssignmentSnapshot = await db.collection('assignments')
             .where('clubId', '==', currentUser.clubId)
+            .where('sessionId', '==', id)
+            .limit(1)
             .get();
-        const hasAssignments = clubAssignmentSnapshot.docs.some(doc => doc.data().sessionId === id);
+        const hasAssignments = !sessionAssignmentSnapshot.empty;
         const sessionRef = db.collection('sessions').doc(id);
         if(!hasAssignments) {
             await sessionRef.delete();
@@ -4069,9 +4318,9 @@ function sortCoachSessions(sessions) {
     if(coachSessionSort === 'alpha') {
         sorted.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'fr', { sensitivity: 'base', numeric: true }));
     } else if(coachSessionSort === 'assigned') {
-        const counts = new Map();
-        clubAssignments.forEach(assignment => counts.set(assignment.sessionId, (counts.get(assignment.sessionId) || 0) + 1));
-        sorted.sort((a, b) => (counts.get(b.id) || 0) - (counts.get(a.id) || 0) || getSessionCreatedTime(b) - getSessionCreatedTime(a));
+        // Nombre d'athlètes qui ont reçu la séance (tenu à jour sur la séance : pas besoin de tout l'historique)
+        const count = session => Array.isArray(session.assignedAthleteIds) ? session.assignedAthleteIds.length : 0;
+        sorted.sort((a, b) => count(b) - count(a) || getSessionCreatedTime(b) - getSessionCreatedTime(a));
     } else {
         sorted.sort((a, b) => getSessionCreatedTime(b) - getSessionCreatedTime(a));
     }
@@ -4803,10 +5052,7 @@ async function renderCoachAthleteHistory() {
             .map(assignment => assignment.sessionId))]
             .filter(sessionId => !loadedSessionIds.has(sessionId));
         try {
-            const extraSessions = await Promise.all(missingSessionIds.map(async sessionId => {
-                const sessionSnap = await db.collection('sessions').doc(sessionId).get();
-                return sessionSnap.exists ? { id: sessionSnap.id, ...sessionSnap.data() } : null;
-            }));
+            const extraSessions = await Promise.all(missingSessionIds.map(loadSessionOnce));
             historySessions = [...clubSessions, ...extraSessions.filter(Boolean)];
         } catch(error) {
             console.error("Erreur de chargement des séances attribuées:", error);
@@ -4849,8 +5095,28 @@ async function renderCoachAthleteHistory() {
 
     document.getElementById('coach-ath-current-sessions').innerHTML = current.map(assignment => renderCard(assignment, false)).join('') ||
         "<p class='coach-history-empty'>Aucune séance en cours.</p>";
+    const complete = isAssignmentHistoryComplete(viewedAthleteId);
     document.getElementById('coach-ath-history-list').innerHTML = done.map(assignment => renderCard(assignment, true)).join('') ||
-        "<p class='coach-history-empty'>Aucune séance réalisée.</p>";
+        `<p class='coach-history-empty'>${complete ? 'Aucune séance réalisée.' : 'Aucune séance réalisée ces 2 dernières semaines.'}</p>`;
+    // Séances terminées depuis plus de 2 semaines : chargées seulement si le coach les demande
+    const more = document.getElementById('coach-ath-history-more');
+    if(more) more.innerHTML = complete ? ''
+        : `<button type="button" class="btn-outline show-more-button" onclick="showOlderAssignments(this)">${uiIcon('chevron-down')}Voir plus ancien</button>`;
+}
+
+async function showOlderAssignments(button) {
+    const athleteId = viewedAthleteId;
+    if(button) {
+        button.disabled = true;
+        button.textContent = 'Chargement…';
+    }
+    try {
+        await loadFullAssignmentHistory(athleteId);
+    } catch(error) {
+        console.error("Erreur de chargement de l'historique:", error);
+        alert("Impossible de charger les séances plus anciennes : " + error.message);
+    }
+    if(viewedAthleteId === athleteId) renderCoachAthleteHistory();
 }
 
 async function viewSessionReadonly(assId) {
@@ -4863,8 +5129,7 @@ async function viewSessionReadonly(assId) {
     let s = a.sessionSnapshot || clubSessions.find(x => x.id === a.sessionId);
     if(!s && isManager) {
         try {
-            const sessionSnap = await db.collection('sessions').doc(a.sessionId).get();
-            if(sessionSnap.exists) s = { id: sessionSnap.id, ...sessionSnap.data() };
+            s = await loadSessionOnce(a.sessionId);
         } catch(error) {
             console.error("Erreur de chargement de la séance:", error);
             alert("Impossible de charger le détail de la séance : " + error.message);
@@ -5457,11 +5722,22 @@ async function deleteAssignment(assId, fromCoachHistory = false) {
         // Ses vidéos partent avec elle : on les efface tant que la séance existe (le Worker la lit pour vérifier
         // les droits). En cas d'échec, le stockage les efface de toute façon au bout de 30 jours.
         await deleteVideoFiles(assignment, getAssignmentVideos(assignment).map(video => video.id));
-        const remainingAssignments = clubAssignments.some(item =>
+        let remainingAssignments = clubAssignments.some(item =>
             item.id !== assId &&
             item.sessionId === assignment.sessionId &&
             item.athleteId === assignment.athleteId
         );
+        // Historique ancien de l'athlète pas chargé : on vérifie dans la base qu'il n'a pas reçu
+        // cette séance une autre fois, avant de lui en retirer l'accès
+        if(!remainingAssignments && !isAssignmentHistoryComplete(assignment.athleteId)) {
+            const sameSession = await db.collection('assignments')
+                .where('clubId', '==', assignment.clubId)
+                .where('athleteId', '==', assignment.athleteId)
+                .where('sessionId', '==', assignment.sessionId)
+                .limit(2)
+                .get();
+            remainingAssignments = sameSession.docs.some(doc => doc.id !== assId);
+        }
         const batch = db.batch();
         batch.delete(db.collection('assignments').doc(assId));
         const revokeSessionAccess = !remainingAssignments && (hasCoachRights() || assignment.sessionSnapshot);
@@ -5478,6 +5754,7 @@ async function deleteAssignment(assId, fromCoachHistory = false) {
             console.warn("L'accès à la séance n'a pas pu être retiré ; suppression de l'attribution seule.", error);
             await db.collection('assignments').doc(assId).delete();
         }
+        olderAssignmentsById.delete(assId);
         clubAssignments = clubAssignments.filter(x => x.id !== assId);
         renderAthleteSessions();
         if(fromCoachHistory) renderCoachAthleteHistory();
@@ -6074,25 +6351,43 @@ async function getPushDeviceKey(endpoint) {
     return 'd' + [...new Uint8Array(digest)].slice(0, 12).map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+// Appareils déjà vérifiés pendant cette ouverture de l'appli (« <compte>:<appareil> » → empreinte de l'abonnement).
+// Évite une lecture et une écriture dans la base à chaque retour dans l'appli.
+const pushRegisteredDevices = new Map();
+// Un abonnement inchangé n'est réécrit qu'une fois par semaine (la date sert à garder les 6 appareils les plus récents)
+const PUSH_DEVICE_REFRESH_MS = 7 * 24 * 3600 * 1000;
+
 async function savePushSubscription(subscription) {
     const owner = getPushOwner();
     if(!subscription || !owner || !auth.currentUser || auth.currentUser.uid !== owner.id) return;
     const data = subscription.toJSON();
     if(!data.endpoint || !data.keys || !data.keys.p256dh || !data.keys.auth) return;
     const deviceKey = await getPushDeviceKey(data.endpoint);
+    const clubIds = getUserClubIds(owner);
+    const cacheKey = `${owner.id}:${deviceKey}`;
+    const fingerprint = [data.endpoint, data.keys.p256dh, data.keys.auth, [...clubIds].sort().join(',')].join('|');
+    if(pushRegisteredDevices.get(cacheKey) === fingerprint) return;
     const ref = db.collection('pushSubscriptions').doc(owner.id);
-    const devices = {
-        [deviceKey]: { endpoint: data.endpoint, p256dh: data.keys.p256dh, auth: data.keys.auth, updatedAt: Date.now() }
-    };
-    // Garde au plus 6 appareils : les plus anciens (souvent des navigateurs plus utilisés) sont retirés
     const snapshot = await ref.get();
     const existing = (snapshot.exists && snapshot.data().devices) || {};
-    Object.entries(existing)
-        .filter(([key]) => key !== deviceKey)
-        .sort(([, a], [, b]) => (b.updatedAt || 0) - (a.updatedAt || 0))
-        .slice(5)
-        .forEach(([key]) => { devices[key] = firebase.firestore.FieldValue.delete(); });
-    await ref.set({ clubIds: getUserClubIds(owner), devices, updatedAt: Date.now() }, { merge: true });
+    const stored = existing[deviceKey];
+    const storedClubIds = snapshot.exists && Array.isArray(snapshot.data().clubIds) ? snapshot.data().clubIds : [];
+    const upToDate = stored && stored.endpoint === data.endpoint && stored.p256dh === data.keys.p256dh &&
+        stored.auth === data.keys.auth && Date.now() - (stored.updatedAt || 0) < PUSH_DEVICE_REFRESH_MS &&
+        [...storedClubIds].sort().join(',') === [...clubIds].sort().join(',');
+    if(!upToDate) {
+        const devices = {
+            [deviceKey]: { endpoint: data.endpoint, p256dh: data.keys.p256dh, auth: data.keys.auth, updatedAt: Date.now() }
+        };
+        // Garde au plus 6 appareils : les plus anciens (souvent des navigateurs plus utilisés) sont retirés
+        Object.entries(existing)
+            .filter(([key]) => key !== deviceKey)
+            .sort(([, a], [, b]) => (b.updatedAt || 0) - (a.updatedAt || 0))
+            .slice(5)
+            .forEach(([key]) => { devices[key] = firebase.firestore.FieldValue.delete(); });
+        await ref.set({ clubIds, devices, updatedAt: Date.now() }, { merge: true });
+    }
+    pushRegisteredDevices.set(cacheKey, fingerprint);
 }
 
 async function enablePushNotifications() {
@@ -6127,6 +6422,7 @@ async function disablePushNotifications() {
         const owner = getPushOwner();
         if(subscription) {
             const deviceKey = await getPushDeviceKey(subscription.endpoint);
+            if(owner) pushRegisteredDevices.delete(`${owner.id}:${deviceKey}`);
             await subscription.unsubscribe();
             if(owner && auth.currentUser && auth.currentUser.uid === owner.id) {
                 await db.collection('pushSubscriptions').doc(owner.id).set({
@@ -6180,8 +6476,14 @@ async function renderPushEntry() {
         const owner = getPushOwner();
         if(subscription && owner && auth.currentUser && auth.currentUser.uid === owner.id) {
             const deviceKey = await getPushDeviceKey(subscription.endpoint);
-            const snapshot = await db.collection('pushSubscriptions').doc(owner.id).get();
-            registeredInFirebase = Boolean(snapshot.exists && snapshot.data().devices && snapshot.data().devices[deviceKey]);
+            // Déjà vérifié (ou enregistré) pendant cette ouverture : pas besoin de relire la base
+            if(pushRegisteredDevices.has(`${owner.id}:${deviceKey}`)) {
+                registeredInFirebase = true;
+            } else {
+                const snapshot = await db.collection('pushSubscriptions').doc(owner.id).get();
+                registeredInFirebase = Boolean(snapshot.exists && snapshot.data().devices && snapshot.data().devices[deviceKey]);
+                if(registeredInFirebase) pushRegisteredDevices.set(`${owner.id}:${deviceKey}`, 'vérifié');
+            }
         }
     } catch(error) {
         console.warn("Vérification de l'abonnement aux notifications impossible :", error);
@@ -6721,7 +7023,15 @@ async function saveSkills() {
     }
 }
 function renderRadarChart(canvasId, dataObj, label, color) {
-    const ctx = document.getElementById(canvasId).getContext('2d');
+    if(!window.Chart) {
+        loadChartJs()
+            .then(() => renderRadarChart(canvasId, dataObj, label, color))
+            .catch(error => console.warn("Graphique indisponible :", error));
+        return;
+    }
+    const canvas = document.getElementById(canvasId);
+    if(!canvas) return;
+    const ctx = canvas.getContext('2d');
     if(chartInstances[canvasId]) chartInstances[canvasId].destroy();
     chartInstances[canvasId] = new Chart(ctx, { 
         type: 'radar', 
@@ -6849,6 +7159,17 @@ function renderCalendar(containerId, userId = selectedUserIdForCalendar) {
     html += `</div>`;
     html += `<div class="calendar-agenda">${agendaHtml || '<p class="calendar-agenda-empty">Rien de prévu ce mois-ci. Touchez un jour pour ajouter un entraînement, une compétition ou une note.</p>'}</div>`;
     container.innerHTML = html;
+
+    // Vue coach : un jour lié à une séance terminée il y a plus de 2 semaines → on charge l'historique du membre
+    if(!isAssignmentHistoryComplete(userId)) {
+        const missingLink = Array.from({ length: days }, (_, index) => cal[dStr(index + 1)])
+            .some(day => day && day.assignmentId && !clubAssignments.some(assignment => assignment.id === day.assignmentId));
+        if(missingLink) {
+            loadFullAssignmentHistory(userId).then(() => {
+                if(container.dataset.calendarUserId === userId) renderCalendar(containerId, userId);
+            }).catch(error => console.error("Erreur de chargement de l'historique:", error));
+        }
+    }
 }
 function changeMonth(delta, cid) {
     currentMonth += delta;
@@ -6872,6 +7193,15 @@ function openCalNote(dateStr, userId = selectedUserIdForCalendar) {
     selectedDateForNote = dateStr; const targetUser = clubMembers.find(u => u.id === selectedUserIdForCalendar);
     if(!targetUser) return alert("Le membre concerné n'est plus disponible.");
     const data = (targetUser.profile && targetUser.profile.calendar && targetUser.profile.calendar[dateStr]) || {};
+    // Séance liée plus ancienne que 2 semaines : chargée d'abord, sinon elle manquerait dans la liste
+    // et le lien serait perdu à l'enregistrement
+    if(data.assignmentId && !isAssignmentHistoryComplete(targetUser.id) &&
+        !clubAssignments.some(assignment => assignment.id === data.assignmentId)) {
+        loadFullAssignmentHistory(targetUser.id)
+            .then(() => openCalNote(dateStr, userId))
+            .catch(error => alert("Impossible de charger la séance liée à ce jour : " + error.message));
+        return;
+    }
     document.getElementById('cal-note-status').value = getCalendarDayStatus(data);
     document.getElementById('cal-note-competition').value = data.competitionName || '';
     document.getElementById('cal-note-text').value = data.note || '';
@@ -7403,11 +7733,42 @@ function applyTheme() {
     document.documentElement.dataset.theme = 'dark';
     const metaTheme = document.querySelector('meta[name="theme-color"]');
     if(metaTheme) metaTheme.setAttribute('content', '#071526');
-    if(window.Chart) {
-        const styles = getComputedStyle(document.documentElement);
-        Chart.defaults.color = styles.getPropertyValue('--text-muted').trim() || '#64748B';
-        Chart.defaults.borderColor = styles.getPropertyValue('--border-color').trim() || '#E2E8F0';
+    applyChartDefaults();
+}
+function applyChartDefaults() {
+    if(!window.Chart) return;
+    const styles = getComputedStyle(document.documentElement);
+    Chart.defaults.color = styles.getPropertyValue('--text-muted').trim() || '#64748B';
+    Chart.defaults.borderColor = styles.getPropertyValue('--border-color').trim() || '#E2E8F0';
+}
+
+// Chart.js (graphiques : radar des compétences, statistiques admin) n'est téléchargé qu'au premier
+// graphique affiché, et non plus à chaque ouverture de l'appli.
+let chartJsPromise = null;
+function loadChartJs() {
+    if(window.Chart) return Promise.resolve(window.Chart);
+    if(!chartJsPromise) {
+        chartJsPromise = new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/chart.js@4';
+            script.async = true;
+            script.onload = () => {
+                if(!window.Chart) {
+                    chartJsPromise = null;
+                    return reject(new Error("Chart.js n'a pas pu démarrer."));
+                }
+                applyChartDefaults();
+                resolve(window.Chart);
+            };
+            script.onerror = () => {
+                chartJsPromise = null; // nouvel essai au prochain graphique
+                script.remove();
+                reject(new Error("Chart.js indisponible (connexion ?)."));
+            };
+            document.head.appendChild(script);
+        });
     }
+    return chartJsPromise;
 }
 function setThemePreference(pref) {
     try { localStorage.setItem(THEME_STORAGE_KEY, pref); } catch(e) {}

@@ -122,9 +122,8 @@ function startSchoolListeners(clubId, generation) {
             schoolStudentViews = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))
                 .sort((a, b) => String(a.courseName || '').localeCompare(String(b.courseName || ''), 'fr', { sensitivity: 'base' }));
             updateSchoolNavVisibility();
-            if(document.getElementById('school-space').classList.contains('active')) renderSchool();
-            // L'accueil affiche le prochain cours (élève) et les cours à préparer (encadrant)
-            if(document.getElementById('athlete-sessions-space').classList.contains('active')) renderAthleteSessions();
+            // Onglet École ou accueil (prochain cours, cours à préparer) : redessinés avec les autres données reçues
+            scheduleRefreshCurrentTab();
         }, error => handleRealtimeListenerError("vos cours de l'école d'escalade", generation, error)));
     let query = null;
     if(isClubManager(currentUser, clubId)) {
@@ -140,8 +139,7 @@ function startSchoolListeners(clubId, generation) {
         schoolCourses = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))
             .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'fr', { sensitivity: 'base' }));
         updateSchoolNavVisibility();
-        if(document.getElementById('school-space').classList.contains('active')) renderSchool();
-        if(document.getElementById('athlete-sessions-space').classList.contains('active')) renderAthleteSessions();
+        scheduleRefreshCurrentTab();
         // Gérant : une fois par connexion, retire les inscriptions d'élèves restées après la suppression d'un cours
         // (seulement sur une liste confirmée par le serveur, jamais sur une copie locale possiblement incomplète)
         if(isClubManager(currentUser, clubId) && !snap.metadata.fromCache && schoolOrphanCleanupGeneration !== generation) {
@@ -1258,6 +1256,17 @@ function renderCyclesInto(containerId, userId) {
         loadUserCycles(userId).then(() => renderCyclesInto(containerId, userId)).catch(error => {
             console.error("Erreur de chargement des cycles:", error);
             container.innerHTML = '<p class="school-muted">Impossible de charger les cycles.</p>';
+        });
+        return;
+    }
+    // Vue coach : un cycle commencé il y a plus de 2 semaines a besoin de tout l'historique du membre
+    // (seules les séances récentes sont chargées d'office)
+    if(!isAssignmentHistoryComplete(userId) && cyclesCache.get(userId).some(cycle =>
+        !cycle.startDate || schoolParseDate(cycle.startDate).getTime() < assignmentsWindowStart)) {
+        container.innerHTML = '<p class="school-muted">Chargement…</p>';
+        loadFullAssignmentHistory(userId).then(() => renderCyclesInto(containerId, userId)).catch(error => {
+            console.error("Erreur de chargement de l'historique:", error);
+            container.innerHTML = '<p class="school-muted">Impossible de charger les séances réalisées.</p>';
         });
         return;
     }
